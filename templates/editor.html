@@ -1,0 +1,87 @@
+{% extends 'base_app.html' %}
+{% block title %}Edit Brief · {{ brief.title }} · BriefReady{% endblock %}
+{% block page_id %}editor{% endblock %}
+{% block brief_id %}{{ brief.id }}{% endblock %}
+{% block app_content %}
+<div class="page-top">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="{% url 'briefs:dashboard' %}">Dashboard</a>
+    <i data-lucide="chevron-right"></i>
+    <a href="{% url 'briefs:review' brief.id %}">{{ brief.title }}</a>
+    <i data-lucide="chevron-right"></i>
+    <span aria-current="page">Edit Brief</span>
+  </nav>
+  <div class="page-actions">
+    <span class="save-state" data-save-state>All changes saved</span>
+  </div>
+</div>
+
+<div class="editor-head">
+  <div>
+    <h1 class="page-title">{{ brief.title }}</h1>
+    <p class="page-sub">
+      <span class="chip">{{ brief.project_type }}</span>
+      <span class="chip chip-{{ brief.state }}" data-state-chip>{{ brief.state_label }}</span>
+    </p>
+  </div>
+  <div class="editor-toolbar">
+    <button class="btn btn-primary btn-sm" type="button" data-action="save-brief"><i data-lucide="save"></i> Save Brief</button>
+    <button class="btn btn-soft btn-sm" type="button" data-action="copy-brief"><i data-lucide="copy"></i> Copy Brief</button>
+    <button class="btn btn-soft btn-sm" type="button" data-action="copy-questions"><i data-lucide="list-checks"></i> Copy Client Questions</button>
+    <button class="btn btn-soft btn-sm" type="button" data-action="export-pdf"><i data-lucide="file-down"></i> Export PDF</button>
+    <a class="btn btn-soft btn-sm" href="{% url 'briefs:review' brief.id %}"><i data-lucide="arrow-left"></i> Review Requirements</a>
+  </div>
+</div>
+<p class="hint-line"><i data-lucide="info"></i> Empty sections read "To be confirmed". Sections you edit are never overwritten when the review changes.</p>
+
+<div class="editor-layout">
+  <div class="editor-sections" id="editor-sections">
+    {% for section in sections %}
+      {% include 'partials/editor_section.html' %}
+    {% endfor %}
+    <section class="card editor-section ui-templates-section" data-media-section aria-labelledby="ui-templates-heading">
+      <div class="editor-section-head">
+        <h2 class="editor-section-title" id="ui-templates-heading">Templates for UI</h2>
+        <span class="edited-flag">Added to PDF</span>
+      </div>
+      <p class="hint-line"><i data-lucide="image"></i> Add template images or videos for more clarity. They show in this brief and in the PDF export.</p>
+      <form class="ui-template-form" data-form="ui-template-upload" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+        <div class="ui-template-fields">
+          <div>
+            <label class="form-label" for="ui-template-file">Image or video</label>
+            <input class="form-control form-control-sm" id="ui-template-file" type="file" name="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime">
+          </div>
+          <div>
+            <label class="form-label" for="ui-template-caption">Note <span class="optional">Optional</span></label>
+            <input class="form-control form-control-sm" id="ui-template-caption" type="text" name="caption" maxlength="160" placeholder="For example: Home page style">
+          </div>
+        </div>
+        <p class="form-error" data-error hidden></p>
+        <button class="btn btn-soft btn-sm" type="submit"><i data-lucide="upload"></i> Add template</button>
+      </form>
+      <div class="ui-template-list" data-ui-template-list>
+        {% include 'partials/ui_templates_list.html' %}
+      </div>
+    </section>
+  </div>
+  <aside class="editor-side" aria-label="Brief tools">
+    <details class="card request-readonly">
+      <summary><i data-lucide="message-square-quote"></i> Client request (read only)</summary>
+      <p class="request-text">{{ brief.original_request }}</p>
+      {% if clarifications %}
+      <div class="request-clarified" data-request-clarified>
+        <span class="request-clarified-title">Added from clarification</span>
+        <ul class="request-clarified-list">
+          {% for item in clarifications %}<li>{{ item }}</li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      <p class="hint-line"><i data-lucide="lock"></i> Change the request on the Review screen to reanalyze it.</p>
+    </details>
+    <button class="btn btn-outline-red btn-sm btn-block" type="button" data-action="add-section"><i data-lucide="plus"></i> Add section</button>
+    <p class="hint-line"><i data-lucide="save"></i> Press Save Brief to store your edits. Unsaved edits show a marker and a warning if you leave.</p>
+  </aside>
+</div>
+{{ question_texts|json_script:"question-texts" }}
+{% endblock %}
