@@ -1,3 +1,10 @@
+{% if basic_analysis %}
+<section class="card panel basic-analysis-note" data-basic-analysis role="status">
+  <p><span class="badge-warn"><i data-lucide="triangle-alert"></i> Basic analysis (AI unavailable)</span></p>
+  <p class="muted">AI could not analyse this request. Vague words, dates and amounts were checked with fixed rules instead. Each vague word is marked Unclear. Export the PDF to read a short explanation of each vague word and the question to ask the client.</p>
+</section>
+{% endif %}
+
 <section class="card panel request-panel" aria-labelledby="request-heading">
   <div class="panel-head">
     <div>

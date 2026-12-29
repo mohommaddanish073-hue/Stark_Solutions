@@ -282,6 +282,7 @@ def _review_context(brief: models.Brief) -> dict:
     question_rows = [_question_row(question) for question in visible]
     return {
         "brief": brief,
+        "basic_analysis": brief.analysis_source == models.Brief.ANALYSIS_BASIC,
         "score": score,
         "segments": segments,
         "groups": groups,
@@ -846,6 +847,8 @@ def reanalyze(request, brief_id):
     except gemini.AnalysisError as exc:
         return _json_error(exc.user_message, 502, code=exc.code)
     analysis.replace_analysis(brief, clean, text)
+    if clean.get("fallback"):
+        return _review_payload(request, brief, "Basic analysis used (AI unavailable)")
     return _review_payload(request, brief, "Request updated and analysed")
 
 
@@ -906,6 +909,7 @@ def duplicate_brief(request, brief_id):
             original_request=brief.original_request,
             overview=brief.overview,
             state=brief.state,
+            analysis_source=brief.analysis_source,
         )
         point_map = {}
         for point in brief.points.all():

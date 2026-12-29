@@ -10,7 +10,7 @@ from PIL import Image
 
 from briefs import models
 from briefs.schemas import AnalysisReply
-from briefs.services import analysis, demo, export, gemini, scoring, rules
+from briefs.services import analysis, demo, export, gemini, local, scoring, rules
 
 SAMPLE = demo.DEMO_SAMPLE
 LONG_TEXT = ("This is a long line of brief text that must wrap across many lines in the PDF. " * 40)
@@ -1025,12 +1025,21 @@ class NewBriefTests(TestCase):
         self.assertContains(response, "short")
         self.assertEqual(models.Brief.objects.count(), 0)
 
-    def test_missing_key_shows_live_not_set_up(self):
+    def test_missing_key_uses_basic_fallback(self):
         response = self.client.post("/briefs/new/", {"request_text": SAMPLE})
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Live analysis is not set up.")
-        self.assertContains(response, "Incomplete analysis")
-        self.assertEqual(models.Brief.objects.count(), 0)
+        self.assertEqual(response.status_code, 302)
+        brief = models.Brief.objects.get()
+        self.assertEqual(brief.analysis_source, "basic")
+        points = {point.category: point for point in brief.points.all()}
+        self.assertEqual(points["Visual style"].status, "unclear")
+        self.assertEqual(points["Visual style"].value, "modern")
+        self.assertEqual(points["Budget"].status, "confirmed")
+        self.assertEqual(points["Budget"].value, "Rs 30,000")
+        html = self.client.get(f"/briefs/{brief.id}/review/").content.decode()
+        self.assertIn("Basic analysis (AI unavailable)", html)
+        entry = export.vague_words_entry(brief)
+        self.assertEqual(entry["title"], "Vague words explained")
+        self.assertTrue(any("modern" in item["text"] for item in entry["items"]))
 
     def test_demo_mode_other_text_asks_for_key(self):
         with override_settings(BRIEFREADY_DEMO_MODE=True):
@@ -1041,19 +1050,77 @@ class NewBriefTests(TestCase):
         self.assertContains(response, "clean")
         self.assertEqual(models.Brief.objects.count(), 0)
 
-    def test_timeout_keeps_text_and_saves_nothing(self):
+    def test_timeout_uses_basic_fallback(self):
         text = "We need a clean logo for our bakery as soon as possible."
         with override_settings(GEMINI_API_KEY="test-key"), patch(
             "briefs.services.gemini.request_analysis", side_effect=gemini.TimeoutAnalysisError()
         ):
             response = self.client.post("/briefs/new/", {"request_text": text, "title": "Bakery logo"})
+        self.assertEqual(response.status_code, 302)
+        brief = models.Brief.objects.get()
+        self.assertEqual(brief.title, "Bakery logo")
+        self.assertEqual(brief.original_request, text)
+        self.assertEqual(brief.analysis_source, "basic")
+        points = {point.category: point for point in brief.points.all()}
+        self.assertEqual(points["Visual style"].status, "unclear")
+        self.assertEqual(points["Visual style"].value, "clean")
+        self.assertIsNotNone(points["Visual style"].quote_start)
+        self.assertEqual(points["Deadline"].status, "unclear")
+        self.assertEqual(points["Deadline"].value, "as soon as possible")
+        html = self.client.get(f"/briefs/{brief.id}/review/").content.decode()
+        self.assertIn("Basic analysis (AI unavailable)", html)
+        self.assertIn("clean", html)
+        self.assertIn("as soon as possible", html)
+        entry = export.vague_words_entry(brief)
+        self.assertEqual(entry["title"], "Vague words explained")
+        joined = " ".join(item["text"] for item in entry["items"])
+        self.assertIn("clean", joined)
+        self.assertIn("as soon as possible", joined)
+        self.assertIn("Question to ask", joined)
+        exported = post_json(self.client, f"/briefs/{brief.id}/export/", {})
+        self.assertEqual(exported.status_code, 200)
+        self.assertTrue(exported.content.startswith(b"%PDF"))
+
+    def test_local_fallback_analysis_uses_rules_only(self):
+        text = "I need a modern logo for my bakery by 5 May. Budget Rs 5,000 for a few pages."
+        clean, _findings = analysis.run_analysis(text, "Logo")
+        points = {point["category"]: point for point in clean["points"]}
+        self.assertTrue(clean["fallback"])
+        self.assertEqual(points["Visual style"]["status"], "unclear")
+        self.assertEqual(points["Visual style"]["value"], "modern")
+        self.assertEqual(points["Quantity"]["value"], "a few")
+        self.assertEqual(points["Deadline"]["status"], "confirmed")
+        self.assertEqual(points["Deadline"]["value"], "5 May")
+        self.assertEqual(points["Budget"]["status"], "confirmed")
+        self.assertEqual(points["Budget"]["value"], "Rs 5,000")
+        self.assertEqual(points["Objective"]["status"], "missing")
+        self.assertTrue(points["Visual style"]["choices"])
+
+    def test_reanalyze_uses_basic_fallback_when_gemini_fails(self):
+        text = "I need a logo for my bakery."
+        reply = make_reply(
+            [{"category": "Logo", "value": "Logo", "status": "confirmed", "source_quote": "logo for my bakery", "priority": 1}],
+            overview="",
+        )
+        with override_settings(GEMINI_API_KEY="test-key"), patch(
+            "briefs.services.gemini.request_analysis", return_value=reply
+        ):
+            self.assertEqual(self.client.post("/briefs/new/", {"request_text": text}).status_code, 302)
+        brief = models.Brief.objects.get()
+        self.assertEqual(brief.analysis_source, "ai")
+        new_text = "I need a clean logo for my bakery soon."
+        with override_settings(GEMINI_API_KEY="test-key"), patch(
+            "briefs.services.gemini.request_analysis", side_effect=gemini.RateLimitError()
+        ):
+            response = post_json(self.client, f"/briefs/{brief.id}/reanalyze/", {"request": new_text})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, text)
-        self.assertContains(response, "Bakery logo")
-        self.assertContains(response, "Incomplete analysis")
-        self.assertContains(response, "Analysis took too long. Your text is kept. Try again.")
-        self.assertContains(response, "as soon as possible")
-        self.assertEqual(models.Brief.objects.count(), 0)
+        self.assertTrue(response.json()["ok"])
+        self.assertIn("Basic analysis", response.json()["toast"])
+        brief.refresh_from_db()
+        self.assertEqual(brief.analysis_source, "basic")
+        self.assertEqual(brief.original_request, new_text)
+        self.assertTrue(brief.points.filter(category="Deadline", value="soon", status="unclear").exists())
+        self.assertIn("Basic analysis (AI unavailable)", response.json()["left_html"])
 
     def test_live_analysis_success_with_mocked_gemini_stores_verified_quotes(self):
         text = "I need a modern logo for my bakery. My budget is Rs 5,000."
@@ -1076,6 +1143,8 @@ class NewBriefTests(TestCase):
         self.assertEqual(response.status_code, 302)
         brief = models.Brief.objects.get()
         self.assertEqual(brief.project_type, "Logo")
+        self.assertEqual(brief.analysis_source, "ai")
+        self.assertIsNone(export.vague_words_entry(brief))
         points = {point.category: point for point in brief.points.all()}
         self.assertEqual(points["Hosting"].status, "unclear")  # invented quote
         self.assertEqual(points["Budget"].status, "confirmed")

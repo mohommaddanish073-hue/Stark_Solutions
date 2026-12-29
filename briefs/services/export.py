@@ -24,7 +24,7 @@ from reportlab.platypus import (
 )
 
 from briefs import models
-from briefs.services import briefgen
+from briefs.services import briefgen, local
 
 FONT_DIR = settings.BASE_DIR / "static" / "fonts"
 FONT_REGULAR = "PlusJakartaSans-Medium"
@@ -311,6 +311,16 @@ def _build_story(brief, sections: list[dict], today: date):
         [brief.project_type or "Project", f"Status: {brief.state_label}", f"Date: {today:%d %B %Y}"]
     )
     story.append(Paragraph(escape(meta), styles["meta"]))
+    if getattr(brief, "analysis_source", "") == models.Brief.ANALYSIS_BASIC:
+        story.append(
+            Paragraph(
+                escape(
+                    "Basic analysis: AI was not available for this request. "
+                    "Vague words, dates and amounts come from fixed rules only."
+                ),
+                styles["small"],
+            )
+        )
 
     first = True
     for entry in sections:
@@ -472,10 +482,41 @@ def _with_live_sections(brief, sections: list[dict]) -> list[dict]:
     return sections[:position] + live + sections[position:]
 
 
+def vague_words_entry(brief) -> dict | None:
+    """For a basic (rule-only) brief, explain each vague word and the question to ask."""
+    if getattr(brief, "analysis_source", models.Brief.ANALYSIS_AI) != models.Brief.ANALYSIS_BASIC:
+        return None
+    rows = local.explain_vague_words(brief.original_request)
+    if not rows:
+        items = [
+            {
+                "text": "No vague words from the fixed list were found in this request.",
+                "done_when": "",
+            }
+        ]
+    else:
+        items = []
+        for row in rows:
+            items.append(
+                {
+                    "text": (
+                        f'"{row["word"]}": {row["explanation"]} '
+                        f'Question to ask: {row["question"]} '
+                        f'Suggested answer: {row["suggestion"]}'
+                    ),
+                    "done_when": "",
+                }
+            )
+    return {"key": "vague_words", "title": "Vague words explained", "items": items}
+
+
 def render_brief_pdf(brief, sections_payload=None, score=None) -> tuple[bytes, str]:
     """Return (pdf bytes, filename). Uses the editor's current content when given."""
     _register_fonts()
     sections = _with_live_sections(brief, _sections_for_export(brief, sections_payload))
+    vague_entry = vague_words_entry(brief)
+    if vague_entry:
+        sections = [vague_entry] + sections
     today = date.today()
     title = brief.title or "Untitled brief"
     buffer = io.BytesIO()
