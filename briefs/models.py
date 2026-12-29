@@ -206,8 +206,8 @@ class Change(models.Model):
     point = models.ForeignKey(Point, on_delete=models.CASCADE, related_name="changes")
     old_value = models.TextField(blank=True, default="")
     new_value = models.TextField(blank=True, default="")
-    old_status = models.CharField(max_length=12, blank=True, default="")
-    new_status = models.CharField(max_length=12, blank=True, default="")
+    old_status = models.CharField(max_length=24, blank=True, default="")
+    new_status = models.CharField(max_length=24, blank=True, default="")
     actor = models.CharField(max_length=10, default=ACTOR_USER)
     created_at = models.DateTimeField(auto_now_add=True)
 

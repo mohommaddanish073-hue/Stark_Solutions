@@ -138,6 +138,8 @@ def _classify(exc: Exception) -> str:
     text = f"{type(exc).__name__} {getattr(exc, 'status', '')} {exc}".lower()
     if code == 429 or "resource_exhausted" in text or "rate limit" in text or "quota" in text:
         return "rate_limit"
+    if code in (401, 403) or "unauthenticated" in text or "unauthorized" in text or "permission" in text or "api key not valid" in text:
+        return "model"
     if code == 404 or "not_found" in text or "no longer available" in text:
         return "model"
     if "timeout" in text or "timed out" in text:
