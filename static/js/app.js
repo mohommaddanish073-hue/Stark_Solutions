@@ -292,6 +292,10 @@
       var keepOpen = Array.from(state.expanded);
       if (payload.left_html) leftEl.innerHTML = payload.left_html;
       if (payload.right_html) rightEl.innerHTML = payload.right_html;
+      if (typeof payload.score_percent !== 'undefined') {
+        var exportBtn = document.querySelector('[data-export-pdf-btn]');
+        if (exportBtn) exportBtn.hidden = payload.score_percent !== 100;
+      }
       refreshIcons();
       state.expanded = new Set();
       keepOpen.forEach(function (id) { expandPoint(id, true); });
@@ -1419,6 +1423,133 @@
     }
   });
 
+  // ---------- Suggestion visual collages (scroll-triggered, one by one) ----------
+  function initSuggestionCollages() {
+    var cards = $all('[data-suggestion-collage]');
+    if (!cards.length) return;
+    var queue = [];
+    var active = false;
+
+    function setIdle(card, text) {
+      var frame = card.querySelector('[data-collage-frame]');
+      var status = card.querySelector('[data-collage-status]');
+      if (frame) { frame.classList.remove('is-loading', 'is-loaded', 'is-error'); frame.classList.add('is-idle'); }
+      if (status && text) status.textContent = text;
+    }
+
+    function setLoading(card) {
+      var frame = card.querySelector('[data-collage-frame]');
+      var status = card.querySelector('[data-collage-status]');
+      var placeholder = card.querySelector('[data-collage-placeholder]');
+      var errBox = card.querySelector('[data-collage-error]');
+      if (placeholder) placeholder.hidden = false;
+      if (errBox) errBox.hidden = true;
+      if (frame) { frame.classList.remove('is-idle', 'is-error', 'is-loaded'); frame.classList.add('is-loading'); }
+      if (status) status.textContent = 'Generating visual collage for "' + (card.dataset.label || 'suggestion') + '"…';
+    }
+
+    function setLoaded(card, url) {
+      var frame = card.querySelector('[data-collage-frame]');
+      var placeholder = card.querySelector('[data-collage-placeholder]');
+      var img = card.querySelector('[data-collage-img]');
+      var errBox = card.querySelector('[data-collage-error]');
+      if (!img) return;
+      img.onload = function () {
+        if (placeholder) placeholder.hidden = true;
+        if (errBox) errBox.hidden = true;
+        img.hidden = false;
+        if (frame) { frame.classList.remove('is-loading', 'is-idle', 'is-error'); frame.classList.add('is-loaded'); }
+      };
+      img.onerror = function () {
+        setError(card, 'The generated collage could not be displayed. Click Retry.');
+      };
+      img.src = url + '?t=' + Date.now();
+    }
+
+    function setError(card, message) {
+      var frame = card.querySelector('[data-collage-frame]');
+      var placeholder = card.querySelector('[data-collage-placeholder]');
+      var errBox = card.querySelector('[data-collage-error]');
+      var errText = card.querySelector('[data-collage-error-text]');
+      if (placeholder) placeholder.hidden = true;
+      if (errText) errText.textContent = message || 'Could not generate image right now.';
+      if (errBox) errBox.hidden = false;
+      if (frame) { frame.classList.remove('is-loading', 'is-idle', 'is-loaded'); frame.classList.add('is-error'); }
+    }
+
+    async function processQueue() {
+      if (active || !queue.length) return;
+      active = true;
+      var card = queue.shift();
+      card.dataset.collageState = 'loading';
+      setLoading(card);
+      try {
+        var result = await api(card.dataset.url, {});
+        card.dataset.collageState = 'loaded';
+        setLoaded(card, result.url);
+      } catch (err) {
+        card.dataset.collageState = 'error';
+        setError(card, err.message || 'Could not generate image right now.');
+      } finally {
+        active = false;
+        processQueue();
+      }
+    }
+
+    function enqueue(card) {
+      if (card.dataset.collageState === 'queued' || card.dataset.collageState === 'loading' || card.dataset.collageState === 'loaded') {
+        return;
+      }
+      card.dataset.collageState = 'queued';
+      setIdle(card, 'Queued to generate…');
+      queue.push(card);
+      processQueue();
+    }
+
+    clickActions['retry-collage'] = function (el) {
+      var card = el.closest('[data-suggestion-collage]');
+      if (!card) return;
+      card.dataset.collageState = '';
+      enqueue(card);
+    };
+
+    if ('IntersectionObserver' in window) {
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            observer.unobserve(entry.target);
+            enqueue(entry.target);
+          }
+        });
+      }, { rootMargin: '120px 0px', threshold: 0.1 });
+      cards.forEach(function (card) { observer.observe(card); });
+    } else {
+      cards.forEach(enqueue);
+    }
+
+    // Switch the single preview collage when the user picks another choice card.
+    var firstCard = cards[0];
+    var baseUrl = firstCard.dataset.url;
+    document.addEventListener('change', function (event) {
+      var radio = event.target.closest('.choice-card input[name="choice"]');
+      if (!radio || !firstCard) return;
+      var cardEl = radio.closest('.choice-card');
+      var labelEl = cardEl && cardEl.querySelector('.choice-label');
+      var descEl = cardEl && cardEl.querySelector('.choice-desc');
+      var nextUrl = baseUrl.replace(/\/\d+\/$/, '/' + radio.value + '/');
+      firstCard.dataset.url = nextUrl;
+      firstCard.dataset.label = labelEl ? labelEl.textContent.trim() : 'Style';
+      firstCard.dataset.collageState = '';
+      var titleNode = firstCard.querySelector('[data-collage-title]');
+      var descNode = firstCard.querySelector('[data-collage-desc]');
+      var imgNode = firstCard.querySelector('[data-collage-img]');
+      if (titleNode && labelEl) titleNode.textContent = labelEl.textContent.trim();
+      if (descNode) descNode.textContent = descEl ? descEl.textContent.trim() : '';
+      if (imgNode) imgNode.hidden = true;
+      enqueue(firstCard);
+    });
+  }
+
   // ---------- Boot ----------
   document.addEventListener('DOMContentLoaded', function () {
     refreshIcons();
@@ -1426,7 +1557,7 @@
     var page = document.body.dataset.page;
     if (page === 'review') initReview();
     if (page === 'editor') initEditor();
-    if (page === 'clarify') initClarify();
+    if (page === 'clarify') { initClarify(); initSuggestionCollages(); }
     if (page === 'new-brief') initNewBrief();
     if (page === 'my-briefs') initMyBriefs();
     if (page === 'dashboard') initDashboardHero();

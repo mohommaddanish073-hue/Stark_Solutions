@@ -28,7 +28,7 @@
     <button class="btn btn-primary btn-sm" type="button" data-action="save-brief"><i data-lucide="save"></i> Save Brief</button>
     <button class="btn btn-soft btn-sm" type="button" data-action="copy-brief"><i data-lucide="copy"></i> Copy Brief</button>
     <button class="btn btn-soft btn-sm" type="button" data-action="copy-questions"><i data-lucide="list-checks"></i> Copy Client Questions</button>
-    <button class="btn btn-soft btn-sm" type="button" data-action="export-pdf"><i data-lucide="file-down"></i> Export PDF</button>
+    {% if score.percent == 100 %}<button class="btn btn-soft btn-sm" type="button" data-action="export-pdf"><i data-lucide="file-down"></i> Export PDF</button>{% endif %}
     <a class="btn btn-soft btn-sm" href="{% url 'briefs:review' brief.id %}"><i data-lucide="arrow-left"></i> Review Requirements</a>
   </div>
 </div>

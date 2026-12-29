@@ -105,6 +105,8 @@ CSRF_COOKIE_SAMESITE = "Lax"
 # Gemini (server side only).
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.1-flash-lite"
+GEMINI_IMAGE_API_KEY = os.getenv("GEMINI_IMAGE_API_KEY", "").strip()
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "").strip() or "imagen-3.0-generate-002"
 GEMINI_TIMEOUT_MS = 30000
 BRIEFREADY_DEMO_MODE = _env_bool("BRIEFREADY_DEMO_MODE", "False")
 

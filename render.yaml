@@ -13,8 +13,12 @@ services:
         generateValue: true
       - key: DJANGO_DEBUG
         value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
       - key: GEMINI_API_KEY
-        value: "AQ.Ab8RN6I1ferzH5uT49LnXwAiLQpZu_4ySmuFeotcB7i2JYYQUA"
+        sync: false
       - key: GEMINI_MODEL
         value: "gemini-3.1-flash-lite"
       - key: BRIEFREADY_DEMO_MODE

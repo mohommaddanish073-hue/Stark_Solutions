@@ -1,0 +1,90 @@
+<section class="card panel style-preview-panel" aria-labelledby="style-preview-heading">
+  <div class="panel-head style-preview-head">
+    <div>
+      <span class="eyebrow">Suggested visual style</span>
+      <h2 id="style-preview-heading" class="panel-title">{{ preview.style_label }}</h2>
+    </div>
+    <span class="chip">{{ preview.project_type }}</span>
+  </div>
+
+  <div class="style-mockup{% if preview.is_dark %} is-dark{% endif %}" style="--pv-ink: {{ preview.ink }}; --pv-primary: {{ preview.primary }}; --pv-surface: {{ preview.surface }}; --pv-accent: {{ preview.accent }};">
+    {% if preview.kind == 'web' %}
+    <div class="pv-browser">
+      <div class="pv-chrome">
+        <span class="pv-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="pv-url">{{ preview.brand|slugify|default:"client-site" }}.com</span>
+      </div>
+      <div class="pv-canvas">
+        <div class="pv-nav">
+          <span class="pv-logo">{{ preview.brand }}</span>
+          <div class="pv-nav-links">
+            {% for item in preview.nav %}<span>{{ item }}</span>{% endfor %}
+          </div>
+        </div>
+        <div class="pv-hero">
+          <div class="pv-hero-copy">
+            <span class="pv-eyebrow-pill">{{ preview.style_tags|first|default:"Concept" }}</span>
+            <h3>{{ preview.headline }}</h3>
+            <p>{{ preview.subhead }}</p>
+            <span class="pv-cta">{{ preview.cta }}</span>
+          </div>
+          <div class="pv-hero-art pv-art-{{ preview.domain }}" aria-hidden="true">
+            <span class="pv-shape-a"></span>
+            <span class="pv-shape-b"></span>
+            <span class="pv-shape-card"></span>
+          </div>
+        </div>
+        <div class="pv-cards">
+          {% for card in preview.cards %}
+          <div class="pv-card">
+            <div class="pv-card-thumb pv-thumb-{{ forloop.counter }}">
+              <span>{{ card.tag }}</span>
+            </div>
+            <strong>{{ card.title }}</strong>
+            <small>{{ card.meta }}</small>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% elif preview.kind == 'brand' %}
+    <div class="pv-stage pv-stage-brand">
+      <div class="pv-logo-mark">{{ preview.initials }}</div>
+      <strong>{{ preview.brand }}</strong>
+      <small>Primary logo lockup preview</small>
+    </div>
+    {% elif preview.kind == 'thumbnail' %}
+    <div class="pv-stage pv-stage-thumb">
+      <span class="pv-thumb-badge">NEW</span>
+      <strong>{{ preview.brand }}</strong>
+      <small>16:9 high-contrast frame concept</small>
+    </div>
+    {% elif preview.kind == 'video' %}
+    <div class="pv-stage pv-stage-video">
+      <span class="pv-play" aria-hidden="true">&#9654;</span>
+      <div class="pv-timeline" aria-hidden="true"><i></i><span></span></div>
+      <small>Scene pacing &amp; visual cut concept</small>
+    </div>
+    {% else %}
+    <div class="pv-stage pv-stage-doc">
+      <span class="pv-eyebrow-pill">{{ preview.project_type }}</span>
+      <strong>{{ preview.brand }}</strong>
+      <div class="pv-lines" aria-hidden="true"><i></i><i></i><i class="short"></i></div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="pv-footer">
+    <div class="pv-swatches" aria-label="Suggested color palette">
+      {% for color in preview.palette %}
+      <span class="pv-swatch" style="background: {{ color }}" title="{{ color }}"></span>
+      {% endfor %}
+    </div>
+    <div class="pv-tags">
+      {% for tag in preview.style_tags %}
+      <span class="chip">{{ tag }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="hint-line"><i data-lucide="sparkles"></i> Visual concept based on the client request. It updates as you clarify points.</p>
+</section>

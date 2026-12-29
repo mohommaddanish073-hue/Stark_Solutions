@@ -19,7 +19,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from briefs import forms, models
-from briefs.services import analysis, briefgen, demo, export, gemini, questions, rules, scoring
+from briefs.services import analysis, briefgen, demo, export, gemini, image_gen, questions, rules, scoring, style_preview
 
 logger = logging.getLogger("briefs")
 
@@ -280,11 +280,15 @@ def _review_context(brief: models.Brief) -> dict:
         }
 
     question_rows = [_question_row(question) for question in visible]
+    preview = style_preview.build_preview(brief, points)
     return {
         "brief": brief,
-        "basic_analysis": brief.analysis_source == models.Brief.ANALYSIS_BASIC,
         "score": score,
         "segments": segments,
+        "has_vague_highlights": any(seg["kind"] == "vague" for seg in segments),
+        "has_unclear_highlights": any(seg["kind"] == "unclear" for seg in segments),
+        "has_confirmed_highlights": any(seg["kind"] == "confirmed" for seg in segments),
+        "style_preview": preview,
         "groups": groups,
         "counts": counts,
         "questions": question_rows,
@@ -305,6 +309,7 @@ def _review_payload(request, brief: models.Brief, toast: str = "") -> JsonRespon
             "ok": True,
             "left_html": render_to_string("partials/review_left.html", context, request=request),
             "right_html": render_to_string("partials/review_right.html", context, request=request),
+            "score_percent": context["score"]["percent"],
             "toast": toast,
         }
     )
@@ -847,8 +852,6 @@ def reanalyze(request, brief_id):
     except gemini.AnalysisError as exc:
         return _json_error(exc.user_message, 502, code=exc.code)
     analysis.replace_analysis(brief, clean, text)
-    if clean.get("fallback"):
-        return _review_payload(request, brief, "Basic analysis used (AI unavailable)")
     return _review_payload(request, brief, "Request updated and analysed")
 
 
@@ -909,7 +912,6 @@ def duplicate_brief(request, brief_id):
             original_request=brief.original_request,
             overview=brief.overview,
             state=brief.state,
-            analysis_source=brief.analysis_source,
         )
         point_map = {}
         for point in brief.points.all():
@@ -998,9 +1000,16 @@ def export_pdf(request, brief_id):
     if data is None:
         return _json_error("Bad request.")
     points = list(brief.points.prefetch_related("proposals"))
+    score = scoring.compute_score(points)
+    if score["percent"] != 100:
+        return _json_error(
+            "Export PDF is only available when the score reaches 100%.",
+            status=403,
+            code="score_not_complete",
+        )
     try:
         pdf_bytes, filename = export.render_brief_pdf(
-            brief, data.get("sections"), score=scoring.compute_score(points)
+            brief, data.get("sections"), score=score
         )
     except Exception:  # noqa: BLE001 - never show a stack trace to the user
         logger.exception("PDF export failed")
@@ -1073,6 +1082,7 @@ def clarify(request, brief_id):
         "point": current,
         "vague_words": vague_words,
         "show_template_upload": bool(vague_words),
+        "show_suggestion_collages": bool(vague_words and choices),
         "templates_for_point": list(current.ui_templates.all()),
         "point_label": current.effective_label,
         "open_points": [_point_row(point) for point in open_points],
@@ -1089,6 +1099,41 @@ def clarify(request, brief_id):
         "max_links": settings.MAX_REFERENCE_LINKS,
     }
     return render(request, "clarify.html", context)
+
+
+@require_POST
+def suggestion_image(request, brief_id, point_id, choice_index):
+    brief = _owned_brief(request, brief_id)
+    point = _owned_point(brief, point_id)
+    choices = point.choices or []
+    if choice_index < 0 or choice_index >= len(choices):
+        return _json_error("Suggestion not found.", 404)
+    choice = choices[choice_index]
+    vague_hits = rules.find_vague_words(
+        " ".join(part for part in (point.quote, point.value, point.category) if part)
+    )
+    if not vague_hits and point.status == models.Point.STATUS_UNCLEAR:
+        vague_hits = rules.find_vague_words(brief.original_request)
+    vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+    cached = image_gen.find_cached_file(brief.id, point.id, choice_index) is not None
+    try:
+        _path, source = image_gen.generate_or_get_collage(brief, point, choice_index, choice, vague_words)
+    except image_gen.ImageGenError as exc:
+        return _json_error(exc.user_message, status=exc.status, code=exc.code)
+    url = reverse("briefs:suggestion_image_file", args=[brief.id, point.id, choice_index])
+    return JsonResponse({"ok": True, "url": url, "cached": cached, "source": source})
+
+
+@require_GET
+def suggestion_image_file(request, brief_id, point_id, choice_index):
+    brief = _owned_brief(request, brief_id)
+    point = _owned_point(brief, point_id)
+    path = image_gen.find_cached_file(brief.id, point.id, choice_index)
+    if path is None:
+        raise Http404("Suggestion image not found")
+    response = FileResponse(open(path, "rb"), content_type=image_gen.guess_mime(path))
+    response["Cache-Control"] = "private, max-age=3600"
+    return response
 
 
 # --- Editor ------------------------------------------------------------------
@@ -1112,6 +1157,7 @@ def _section_ctx(section: models.Section) -> dict:
 @ensure_csrf_cookie
 def editor(request, brief_id):
     brief = _owned_brief(request, brief_id)
+    points = list(brief.points.prefetch_related("proposals"))
     sections = [_section_ctx(section) for section in brief.sections.all()]
     visible = questions.visible_questions(brief)
     return render(
@@ -1119,6 +1165,7 @@ def editor(request, brief_id):
         "editor.html",
         {
             "brief": brief,
+            "score": scoring.compute_score(points),
             "sections": sections,
             "clarifications": briefgen.clarified_items(brief),
             "ui_templates": list(brief.ui_templates.all()),

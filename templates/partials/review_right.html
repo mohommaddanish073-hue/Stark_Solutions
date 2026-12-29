@@ -34,23 +34,4 @@
       {% include 'partials/review_group.html' with group_key='na' group_title='Not applicable' group_icon='circle-minus' rows=groups.na %}
     {% endif %}
   </div>
-
-  <div class="add-point">
-    <button class="btn btn-outline-red btn-sm btn-block" type="button" data-action="toggle-add-point"><i data-lucide="plus"></i> Add point</button>
-    <form class="point-edit" data-form="add-point" hidden novalidate>
-      <div>
-        <label for="add-point-category">Point name</label>
-        <input class="form-control form-control-sm" id="add-point-category" name="category" maxlength="90" placeholder="For example: Hosting">
-      </div>
-      <div>
-        <label for="add-point-value">Value or detail <span class="optional">Optional</span></label>
-        <input class="form-control form-control-sm" id="add-point-value" name="value" maxlength="600" placeholder="For example: Client pays for hosting">
-      </div>
-      <p class="form-error" data-error hidden></p>
-      <div class="d-flex flex-wrap gap-2">
-        <button class="btn btn-primary btn-xs" type="submit">Add point</button>
-        <button class="btn btn-soft btn-xs" type="button" data-action="cancel-add-point">Cancel</button>
-      </div>
-    </form>
-  </div>
 </section>

@@ -1,10 +1,3 @@
-{% if basic_analysis %}
-<section class="card panel basic-analysis-note" data-basic-analysis role="status">
-  <p><span class="badge-warn"><i data-lucide="triangle-alert"></i> Basic analysis (AI unavailable)</span></p>
-  <p class="muted">AI could not analyse this request. Vague words, dates and amounts were checked with fixed rules instead. Each vague word is marked Unclear. Export the PDF to read a short explanation of each vague word and the question to ask the client.</p>
-</section>
-{% endif %}
-
 <section class="card panel request-panel" aria-labelledby="request-heading">
   <div class="panel-head">
     <div>
@@ -14,7 +7,14 @@
     <button class="btn btn-soft btn-sm" type="button" data-action="edit-request"><i data-lucide="pencil"></i> Edit</button>
   </div>
   <div data-view="request">
-    <p class="request-text" id="request-text">{% for seg in segments %}{% if seg.pids %}<mark class="quote-mark" data-pids="{{ seg.pids }}">{{ seg.text }}</mark>{% else %}{{ seg.text }}{% endif %}{% endfor %}</p>
+    <p class="request-text" id="request-text">{% for seg in segments %}{% if seg.kind %}<mark class="quote-mark quote-{{ seg.kind }}"{% if seg.pids %} data-pids="{{ seg.pids }}"{% endif %}{% if seg.kind == 'vague' %} title="Vague word — needs clarification"{% elif seg.kind == 'unclear' %} title="Unclear detail"{% elif seg.kind == 'confirmed' %} title="Confirmed detail"{% endif %}>{{ seg.text }}</mark>{% else %}{{ seg.text }}{% endif %}{% endfor %}</p>
+    {% if has_vague_highlights or has_unclear_highlights or has_confirmed_highlights %}
+    <div class="highlight-legend" aria-label="Highlight colors">
+      {% if has_vague_highlights %}<span class="legend-item"><i class="legend-swatch swatch-vague"></i> Vague word</span>{% endif %}
+      {% if has_unclear_highlights %}<span class="legend-item"><i class="legend-swatch swatch-unclear"></i> Unclear</span>{% endif %}
+      {% if has_confirmed_highlights %}<span class="legend-item"><i class="legend-swatch swatch-confirmed"></i> Confirmed</span>{% endif %}
+    </div>
+    {% endif %}
     {% if clarifications %}
     <div class="request-clarified" data-request-clarified>
       <span class="request-clarified-title">Added from clarification</span>
@@ -37,66 +37,4 @@
   </form>
 </section>
 
-<section class="card panel questions-panel" aria-labelledby="questions-heading">
-  <div class="panel-head">
-    <h2 id="questions-heading" class="panel-title">Client questions ({{ questions|length }})</h2>
-    <button class="btn btn-soft btn-sm" type="button" data-action="toggle-add-question"><i data-lucide="plus"></i> Add</button>
-  </div>
-  <form class="add-inline-form d-none" data-form="add-question" novalidate>
-    <label class="sr-only" for="new-question-input">New question</label>
-    <textarea id="new-question-input" class="form-control form-control-sm" rows="2" maxlength="320" placeholder="Type a question for the client"></textarea>
-    <p class="form-error" data-error hidden></p>
-    <div class="row-actions">
-      <button class="btn btn-primary btn-xs" type="submit">Add question</button>
-      <button class="btn btn-soft btn-xs" type="button" data-action="cancel-add-question">Cancel</button>
-    </div>
-  </form>
-  {% if questions %}
-    <ol class="question-list" id="question-list">
-      {% for q in questions %}
-      <li class="question-item{% if q.choices %} has-options{% endif %}" data-question-id="{{ q.id }}">
-        <div class="question-head">
-          <span class="question-num">{{ forloop.counter }}</span>
-          <span class="question-text">{{ q.text }}</span>
-          <span class="question-actions">
-            <button class="icon-btn" type="button" data-action="question-move" data-direction="up" data-question-id="{{ q.id }}" aria-label="Move question {{ forloop.counter }} up" title="Move up"{% if forloop.first %} disabled{% endif %}><i data-lucide="arrow-up"></i></button>
-            <button class="icon-btn" type="button" data-action="question-move" data-direction="down" data-question-id="{{ q.id }}" aria-label="Move question {{ forloop.counter }} down" title="Move down"{% if forloop.last %} disabled{% endif %}><i data-lucide="arrow-down"></i></button>
-            <button class="icon-btn" type="button" data-action="question-edit" data-question-id="{{ q.id }}" aria-label="Edit question {{ forloop.counter }}" title="Edit"><i data-lucide="pencil"></i></button>
-            <button class="icon-btn danger" type="button" data-action="question-delete" data-question-id="{{ q.id }}" data-confirm="Remove this question?" aria-label="Remove question {{ forloop.counter }}" title="Remove"><i data-lucide="trash-2"></i></button>
-          </span>
-        </div>
-        {% if q.choices %}
-        <fieldset class="question-options" data-question-options>
-          <legend class="sr-only">Suggested answers for question {{ forloop.counter }}</legend>
-          <span class="question-options-hint">Pick one option or write your own answer.</span>
-          {% for ch in q.choices %}
-          <label class="question-option">
-            <input type="radio" name="q-option-{{ q.id }}" value="{{ ch.index }}" data-question-option data-point-id="{{ q.point_id }}">
-            <span class="q-option-body">
-              <span class="q-option-label">{{ ch.label }}</span>
-              {% if ch.description %}<span class="q-option-desc">{{ ch.description }}</span>{% endif %}
-              {% if ch.effect %}<span class="q-option-effect">What this means: {{ ch.effect }}</span>{% endif %}
-            </span>
-          </label>
-          {% endfor %}
-          <label class="question-option question-option-own">
-            <input type="radio" name="q-option-{{ q.id }}" value="own" data-question-option data-own-option data-point-id="{{ q.point_id }}">
-            <span class="q-option-body">
-              <span class="q-option-label">Write my own answer</span>
-              <input type="text" class="form-control form-control-sm q-option-input" maxlength="600" placeholder="Type your answer" data-own-input aria-label="Your own answer for question {{ forloop.counter }}">
-            </span>
-          </label>
-        </fieldset>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ol>
-    <div class="question-submit-row">
-      <button class="btn btn-primary btn-sm btn-block" type="button" data-action="submit-answers"><i data-lucide="check"></i> Submit answers</button>
-      <button class="btn btn-outline-red btn-sm btn-block" type="button" data-action="copy-questions"><i data-lucide="copy"></i> Copy Questions</button>
-    </div>
-  {% else %}
-    <p class="empty-line">No open questions. Every point is Confirmed or Not applicable.</p>
-  {% endif %}
-</section>
-{{ question_texts|json_script:"question-texts" }}
+{% include 'partials/review_style_preview.html' with preview=style_preview %}

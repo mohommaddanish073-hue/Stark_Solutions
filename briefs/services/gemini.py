@@ -138,8 +138,6 @@ def _classify(exc: Exception) -> str:
     text = f"{type(exc).__name__} {getattr(exc, 'status', '')} {exc}".lower()
     if code == 429 or "resource_exhausted" in text or "rate limit" in text or "quota" in text:
         return "rate_limit"
-    if code in (401, 403) or "unauthenticated" in text or "unauthorized" in text or "permission" in text or "api key not valid" in text:
-        return "model"
     if code == 404 or "not_found" in text or "no longer available" in text:
         return "model"
     if "timeout" in text or "timed out" in text:
@@ -170,18 +168,9 @@ def _is_blocked(response) -> bool:
 
 def _response_text(response) -> str:
     try:
-        text = (response.text or "").strip()
+        return (response.text or "").strip()
     except Exception:
         return ""
-    # Some models wrap JSON in markdown fences even when asked not to.
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    return text
 
 
 def _load_client():
@@ -201,7 +190,6 @@ def _call(client, model: str, prompt: str, use_schema: bool):
         system_instruction=SYSTEM_INSTRUCTION,
         response_mime_type="application/json",
         temperature=0.2,
-        max_output_tokens=8192,
     )
     if use_schema:
         config.response_schema = GeminiReply
@@ -210,17 +198,7 @@ def _call(client, model: str, prompt: str, use_schema: bool):
 
 def _parse_reply(text: str) -> AnalysisReply:
     """Check the wire shape (all keys, no invented names), then the app limits."""
-    text = (text or "").strip()
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        # Fall back to the first JSON object if the model added extra text.
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            data = json.loads(text[start : end + 1])
-        else:
-            raise
+    data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("reply is not an object")
     wire = GeminiReply.model_validate(data)

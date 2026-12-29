@@ -56,6 +56,16 @@ urlpatterns = [
         views.delete_point,
         name="point_delete",
     ),
+    path(
+        "briefs/<uuid:brief_id>/points/<int:point_id>/suggestion-image/<int:choice_index>/",
+        views.suggestion_image,
+        name="suggestion_image",
+    ),
+    path(
+        "briefs/<uuid:brief_id>/points/<int:point_id>/suggestion-image/<int:choice_index>/file/",
+        views.suggestion_image_file,
+        name="suggestion_image_file",
+    ),
     path("briefs/<uuid:brief_id>/questions/", views.questions_view, name="questions"),
     path("briefs/<uuid:brief_id>/links/", views.links_view, name="links"),
 ]

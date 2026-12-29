@@ -1,14 +1,11 @@
 """Analysis pipeline: rules, Gemini, validation, quote check, cleaning, saving."""
-import logging
 import re
 
 from django.conf import settings
 from django.db import transaction
 
 from briefs import models
-from briefs.services import briefgen, demo, gemini, local, questions, rules
-
-logger = logging.getLogger("briefs")
+from briefs.services import briefgen, demo, gemini, questions, rules
 
 PROJECT_TYPES = ["Website", "Logo", "Graphic Design", "Thumbnail", "Video Editing", "Writing", "Other"]
 
@@ -61,38 +58,51 @@ def find_quote(request_text: str, quote: str):
 
 
 def highlight_segments(text: str, points) -> list[dict]:
-    """Split the request into plain and highlighted pieces for verified quotes."""
-    ranges = []
+    """Split the request into plain and highlighted pieces for vague words, unclear, and confirmed quotes."""
+    if not text:
+        return [{"text": "", "pids": "", "kind": ""}]
+
+    length = len(text)
+    char_pids: list[set[int]] = [set() for _ in range(length)]
+    char_kind: list[str] = ["" for _ in range(length)]
+    priority = {"": 0, "confirmed": 1, "unclear": 2, "vague": 3}
+
     for point in points:
         if (
             point.quote
             and point.quote_start is not None
             and point.quote_end is not None
             and point.status in (models.Point.STATUS_CONFIRMED, models.Point.STATUS_UNCLEAR)
-            and 0 <= point.quote_start < point.quote_end <= len(text)
+            and 0 <= point.quote_start < point.quote_end <= length
         ):
-            ranges.append((point.quote_start, point.quote_end, point.id))
-    if not ranges:
-        return [{"text": text, "pids": ""}]
-    ranges.sort(key=lambda item: (item[0], -item[1]))
-    merged = []
-    for start, end, pid in ranges:
-        if merged and start < merged[-1]["end"]:
-            merged[-1]["end"] = max(merged[-1]["end"], end)
-            merged[-1]["pids"].append(pid)
-        else:
-            merged.append({"start": start, "end": end, "pids": [pid]})
+            kind = "unclear" if point.status == models.Point.STATUS_UNCLEAR else "confirmed"
+            for idx in range(point.quote_start, point.quote_end):
+                char_pids[idx].add(point.id)
+                if priority[kind] > priority[char_kind[idx]]:
+                    char_kind[idx] = kind
+
+    for hit in rules.find_vague_words(text):
+        start = max(0, hit["start"])
+        end = min(length, hit["end"])
+        for idx in range(start, end):
+            char_kind[idx] = "vague"
+
     segments = []
-    cursor = 0
-    for item in merged:
-        if item["start"] > cursor:
-            segments.append({"text": text[cursor:item["start"]], "pids": ""})
+    start = 0
+    while start < length:
+        kind = char_kind[start]
+        pids = char_pids[start]
+        end = start + 1
+        while end < length and char_kind[end] == kind and char_pids[end] == pids:
+            end += 1
         segments.append(
-            {"text": text[item["start"]:item["end"]], "pids": " ".join(str(p) for p in item["pids"])}
+            {
+                "text": text[start:end],
+                "pids": " ".join(str(p) for p in sorted(pids)),
+                "kind": kind,
+            }
         )
-        cursor = item["end"]
-    if cursor < len(text):
-        segments.append({"text": text[cursor:], "pids": ""})
+        start = end
     return segments
 
 
@@ -216,26 +226,13 @@ def clean_reply(reply, request_text: str, requested_type: str, user_title: str =
 
 
 def run_analysis(request_text: str, requested_type: str, user_title: str = ""):
-    """Rules, then Gemini (or the demo sample), then cleaning. Returns (clean, findings).
-
-    When Gemini fails for any reason, a rule-based fallback reply is used once.
-    """
+    """Rules, then Gemini (or the demo sample), then cleaning. Returns (clean, findings)."""
     findings = rules.analyze(request_text)
-    used_fallback = False
     if settings.BRIEFREADY_DEMO_MODE:
         reply = demo.analyze(request_text)
     else:
-        try:
-            reply = gemini.request_analysis(request_text, requested_type, findings)
-        except Exception as exc:  # noqa: BLE001 - any AI failure falls back to rules
-            logger.warning(
-                "Gemini analysis failed (%s); using rule-based fallback.",
-                getattr(exc, "code", type(exc).__name__),
-            )
-            reply = local.analyze(request_text, requested_type)
-            used_fallback = True
+        reply = gemini.request_analysis(request_text, requested_type, findings)
     clean = clean_reply(reply, request_text, requested_type, user_title)
-    clean["fallback"] = used_fallback
     return clean, findings
 
 
@@ -243,9 +240,6 @@ def _write_analysis(brief: models.Brief, clean: dict, request_text: str):
     brief.project_type = clean["project_type"]
     brief.original_request = request_text
     brief.overview = clean["overview"]
-    brief.analysis_source = (
-        models.Brief.ANALYSIS_BASIC if clean.get("fallback") else models.Brief.ANALYSIS_AI
-    )
     brief.save()
 
     for point in list(brief.points.all()):

@@ -145,6 +145,37 @@
     </div>
   </form>
 
+  {% if show_suggestion_collages %}
+  <section class="clarify-block suggestion-collages-block" data-suggestion-collages aria-labelledby="suggestion-collages-heading">
+    <h2 class="block-label" id="suggestion-collages-heading">Visual preview</h2>
+    <p class="hint-line"><i data-lucide="sparkles"></i> Vague word detected: <strong>{{ vague_words|join:", " }}</strong>. Showing how the first suggestion looks. Pick another choice above to preview it.</p>
+    <div class="suggestion-collages-list">
+      {% for ch in choices|slice:":1" %}
+      <article class="suggestion-collage-card" data-suggestion-collage data-url="{% url 'briefs:suggestion_image' brief.id point.id ch.index %}" data-label="{{ ch.label }}">
+        <div class="collage-card-head">
+          <div>
+            <strong data-collage-title>{{ ch.label }}</strong>
+            <p data-collage-desc>{% if ch.description %}{{ ch.description }}{% endif %}</p>
+          </div>
+          <span class="chip">4-image collage</span>
+        </div>
+        <div class="collage-frame is-idle" data-collage-frame>
+          <div class="collage-placeholder" data-collage-placeholder>
+            <i data-lucide="images"></i>
+            <span data-collage-status>Loading visual collage&hellip;</span>
+          </div>
+          <img data-collage-img alt="{{ ch.label }} visual style collage for {{ brief.title }}" loading="lazy" hidden>
+          <div class="collage-error" data-collage-error hidden>
+            <p data-collage-error-text></p>
+            <button class="btn btn-soft btn-xs" type="button" data-action="retry-collage"><i data-lucide="refresh-cw"></i> Retry</button>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   <section class="clarify-block ref-block">
     <h2 class="block-label">Add reference link</h2>
     <form class="ref-form" data-form="add-link" data-point-id="{{ point.id }}" data-brief-id="{{ brief.id }}" novalidate>
