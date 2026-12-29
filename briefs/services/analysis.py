@@ -1,11 +1,14 @@
 """Analysis pipeline: rules, Gemini, validation, quote check, cleaning, saving."""
+import logging
 import re
 
 from django.conf import settings
 from django.db import transaction
 
 from briefs import models
-from briefs.services import briefgen, demo, gemini, questions, rules
+from briefs.services import briefgen, demo, gemini, local, questions, rules
+
+logger = logging.getLogger("briefs")
 
 PROJECT_TYPES = ["Website", "Logo", "Graphic Design", "Thumbnail", "Video Editing", "Writing", "Other"]
 
@@ -226,13 +229,26 @@ def clean_reply(reply, request_text: str, requested_type: str, user_title: str =
 
 
 def run_analysis(request_text: str, requested_type: str, user_title: str = ""):
-    """Rules, then Gemini (or the demo sample), then cleaning. Returns (clean, findings)."""
+    """Rules, then Gemini (or the demo sample), then cleaning. Returns (clean, findings).
+
+    When Gemini fails for any reason, a rule-based fallback reply is used once.
+    """
     findings = rules.analyze(request_text)
+    used_fallback = False
     if settings.BRIEFREADY_DEMO_MODE:
         reply = demo.analyze(request_text)
     else:
-        reply = gemini.request_analysis(request_text, requested_type, findings)
+        try:
+            reply = gemini.request_analysis(request_text, requested_type, findings)
+        except Exception as exc:  # noqa: BLE001 - any AI failure falls back to rules
+            logger.warning(
+                "Gemini analysis failed (%s); using rule-based fallback.",
+                getattr(exc, "code", type(exc).__name__),
+            )
+            reply = local.analyze(request_text, requested_type)
+            used_fallback = True
     clean = clean_reply(reply, request_text, requested_type, user_title)
+    clean["fallback"] = used_fallback
     return clean, findings
 
 
@@ -240,6 +256,9 @@ def _write_analysis(brief: models.Brief, clean: dict, request_text: str):
     brief.project_type = clean["project_type"]
     brief.original_request = request_text
     brief.overview = clean["overview"]
+    brief.analysis_source = (
+        models.Brief.ANALYSIS_BASIC if clean.get("fallback") else models.Brief.ANALYSIS_AI
+    )
     brief.save()
 
     for point in list(brief.points.all()):

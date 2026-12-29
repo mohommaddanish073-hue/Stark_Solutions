@@ -16,6 +16,10 @@ class Brief(models.Model):
     original_request = models.TextField()
     overview = models.TextField(blank=True, default="")
     state = models.CharField(max_length=10, choices=STATE_CHOICES, default=STATE_DRAFT)
+    ANALYSIS_AI = "ai"
+    ANALYSIS_BASIC = "basic"
+    ANALYSIS_CHOICES = [(ANALYSIS_AI, "AI"), (ANALYSIS_BASIC, "Basic (rules only)")]
+    analysis_source = models.CharField(max_length=10, choices=ANALYSIS_CHOICES, default=ANALYSIS_AI)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -206,8 +210,8 @@ class Change(models.Model):
     point = models.ForeignKey(Point, on_delete=models.CASCADE, related_name="changes")
     old_value = models.TextField(blank=True, default="")
     new_value = models.TextField(blank=True, default="")
-    old_status = models.CharField(max_length=12, blank=True, default="")
-    new_status = models.CharField(max_length=12, blank=True, default="")
+    old_status = models.CharField(max_length=24, blank=True, default="")
+    new_status = models.CharField(max_length=24, blank=True, default="")
     actor = models.CharField(max_length=10, default=ACTOR_USER)
     created_at = models.DateTimeField(auto_now_add=True)
 

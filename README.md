@@ -125,14 +125,14 @@ Steps:
 
 1. Put the project in a GitHub or GitLab repository (`.env`, `db.sqlite3` and `media/` are ignored by `.gitignore`, so the key is not pushed).
 2. On Render: **New → Blueprint** → pick the repository. Render reads `render.yaml` and asks for values for the `sync: false` variables.
-3. Enter these values: `GEMINI_API_KEY` (your Google AI Studio key), `GEMINI_MODEL` = `gemini-3.1-flash-lite` (already in the file; change it if the key cannot use that model), `DJANGO_DEBUG` = `False`, `BRIEFREADY_DEMO_MODE` = `False`. Leave `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` empty: the app reads Render's `RENDER_EXTERNAL_HOSTNAME` and allows that host and its `https://` origin by itself. You can still fill them to add another domain.
+3. Enter these values: `GEMINI_API_KEY` (your Google AI Studio key), `GEMINI_MODEL` = `gemini-3.1-flash-lite` (already in the file; change it if the key cannot use that model), `GEMINI_IMAGE_API_KEY` (optional, for AI style collages; leave empty to use the local preview), `DJANGO_DEBUG` = `False`, `BRIEFREADY_DEMO_MODE` = `False`. Leave `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` empty: the app reads Render's `RENDER_EXTERNAL_HOSTNAME` and allows that host and its `https://` origin by itself. You can still fill them to add another domain.
 4. Click **Apply**. The build installs the packages, collects static files and runs the database migrations.
 5. Open `https://<service-name>.onrender.com`, click **New Brief**, paste a request and analyse it. A real Gemini call proves the key works.
 
 Notes:
 
 - **Free service sleep:** Render stops a free service after about 15 minutes without traffic. The next visit takes up to about a minute to wake up. The 90 s Gunicorn timeout covers the Gemini call (30 s timeout plus one retry).
-- **API errors:** if the key is missing, the New Brief screen shows "Live analysis is not set up." If Gemini is busy or the model is not offered to the key, the screen shows the matching message and saves nothing. Change `GEMINI_MODEL` in Render's Environment tab to another Gemini model your key can use, then redeploy.
+- **API errors:** if Gemini fails for any reason (missing or bad key, timeout, limit, server error, bad reply), the app saves the request with basic rule analysis and marks the brief "Basic analysis (AI unavailable)". Vague words are still detected, and the PDF explains each one. Change `GEMINI_MODEL` in Render's Environment tab if the key cannot use that model, then redeploy.
 - **SQLite and uploads on free hosting:** the database file and the `media/` folder live on the service's temporary disk. Briefs, sessions, templates and the rate-limit counts can disappear when the service restarts or redeploys. Render's persistent disk is paid. For a free always-kept database, move to a hosted database (for example a free Neon or Supabase Postgres) with `dj-database-url`, or accept the reset for a demo.
 - **No key for a demo:** set `BRIEFREADY_DEMO_MODE` = `True` to run the fixed sample without Gemini.
 

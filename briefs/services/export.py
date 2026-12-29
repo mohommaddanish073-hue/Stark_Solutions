@@ -26,7 +26,7 @@ from reportlab.platypus import (
 )
 
 from briefs import models
-from briefs.services import briefgen, questions, rules
+from briefs.services import briefgen, local, questions, rules
 
 FONT_DIR = settings.BASE_DIR / "static" / "fonts"
 FONT_REGULAR = "PlusJakartaSans-Medium"
@@ -724,6 +724,63 @@ def _build_deliverables(story, sections_map, points, styles):
     story.append(KeepTogether([heading, table]))
 
 
+def vague_words_entry(brief) -> dict | None:
+    """For a basic (rule-only) brief, explain each vague word and the question to ask."""
+    if getattr(brief, "analysis_source", models.Brief.ANALYSIS_AI) != models.Brief.ANALYSIS_BASIC:
+        return None
+    rows = local.explain_vague_words(brief.original_request)
+    if not rows:
+        items = [
+            {
+                "text": "No vague words from the fixed list were found in this request.",
+                "done_when": "",
+            }
+        ]
+    else:
+        items = []
+        for row in rows:
+            items.append(
+                {
+                    "text": (
+                        f'"{row["word"]}": {row["explanation"]} '
+                        f'Question to ask: {row["question"]} '
+                        f'Suggested answer: {row["suggestion"]}'
+                    ),
+                    "done_when": "",
+                }
+            )
+    return {"key": "vague_words", "title": "Vague words explained", "items": items}
+
+
+def _vague_words_block(brief, styles):
+    """A short explanation of each vague word, only for a basic (rule-only) brief."""
+    rows = local.explain_vague_words(brief.original_request)
+    heading = Paragraph("Vague words explained", styles["h2"])
+    if not rows:
+        return KeepTogether(
+            [
+                heading,
+                Paragraph("No vague words from the fixed list were found in this request.", styles["empty"]),
+            ]
+        )
+    table_rows = [
+        [
+            Paragraph(f"<b>{escape(row['word'])}</b>", styles["body"]),
+            Paragraph(_para_text(row["explanation"]), styles["small"]),
+            Paragraph(_para_text(row["question"]), styles["small"]),
+            Paragraph(_para_text(row["suggestion"]), styles["small"]),
+        ]
+        for row in rows
+    ]
+    table = _styled_table(
+        ["Vague word", "What it can mean", "Question to ask the client", "Suggested answer"],
+        table_rows,
+        [CONTENT_WIDTH * 0.15, CONTENT_WIDTH * 0.30, CONTENT_WIDTH * 0.28, CONTENT_WIDTH * 0.27],
+        styles,
+    )
+    return [heading, table]
+
+
 def _build_story(brief, sections: list[dict], points: list, today: date):
     styles = _styles()
     conflicts = _collect_all_conflicts(points)
@@ -749,6 +806,22 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         f"unconfirmed freelancer proposals never count toward confirmed completeness."
     )
     story.append(Paragraph(escape(formula_text), styles["small"]))
+    if getattr(brief, "analysis_source", models.Brief.ANALYSIS_AI) == models.Brief.ANALYSIS_BASIC:
+        story.append(Spacer(1, 3))
+        story.append(
+            Paragraph(
+                escape(
+                    "Basic analysis: AI was not available for this request. "
+                    "Vague words, dates and amounts come from fixed rules only."
+                ),
+                styles["small"],
+            )
+        )
+        block = _vague_words_block(brief, styles)
+        if isinstance(block, list):
+            story.extend(block)
+        else:
+            story.append(block)
 
     # 2. Original Client Request (verbatim)
     raw_req = brief.original_request or "No request text recorded."
