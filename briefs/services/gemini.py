@@ -170,9 +170,18 @@ def _is_blocked(response) -> bool:
 
 def _response_text(response) -> str:
     try:
-        return (response.text or "").strip()
+        text = (response.text or "").strip()
     except Exception:
         return ""
+    # Some models wrap JSON in markdown fences even when asked not to.
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    return text
 
 
 def _load_client():
@@ -192,6 +201,7 @@ def _call(client, model: str, prompt: str, use_schema: bool):
         system_instruction=SYSTEM_INSTRUCTION,
         response_mime_type="application/json",
         temperature=0.2,
+        max_output_tokens=8192,
     )
     if use_schema:
         config.response_schema = GeminiReply
@@ -200,7 +210,17 @@ def _call(client, model: str, prompt: str, use_schema: bool):
 
 def _parse_reply(text: str) -> AnalysisReply:
     """Check the wire shape (all keys, no invented names), then the app limits."""
-    data = json.loads(text)
+    text = (text or "").strip()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        # Fall back to the first JSON object if the model added extra text.
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            data = json.loads(text[start : end + 1])
+        else:
+            raise
     if not isinstance(data, dict):
         raise ValueError("reply is not an object")
     wire = GeminiReply.model_validate(data)

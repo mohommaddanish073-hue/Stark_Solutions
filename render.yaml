@@ -14,7 +14,7 @@ services:
       - key: DJANGO_DEBUG
         value: "False"
       - key: GEMINI_API_KEY
-        sync: false
+        value: "AQ.Ab8RN6I1ferzH5uT49LnXwAiLQpZu_4ySmuFeotcB7i2JYYQUA"
       - key: GEMINI_MODEL
         value: "gemini-3.1-flash-lite"
       - key: BRIEFREADY_DEMO_MODE
