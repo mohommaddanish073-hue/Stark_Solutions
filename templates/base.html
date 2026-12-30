@@ -1,11 +1,11 @@
 {% load static %}<!doctype html>
-<html lang="en" data-ui="{{ ui_theme|default:'classic' }}">
+<html lang="en" data-ui="{{ ui_theme|default:'editorial' }}"{% if ui_theme != 'classic' %} class="ed-dark"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}BriefReady{% endblock %}</title>
   <meta name="description" content="BriefReady turns vague client requests into clear project briefs with the right questions to ask.">
-  <meta name="theme-color" content="{% if ui_theme == 'editorial' %}#FCF9F4{% else %}#F6EDE3{% endif %}">
+  <meta name="theme-color" content="{% if ui_theme == 'classic' %}#F6EDE3{% else %}#0C0B09{% endif %}">
   <link rel="icon" type="image/png" href="{% static 'images/favicon.png' %}">
   {% if ui_theme == 'editorial' %}
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,7 +13,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Allura&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <script>
     try {
-      if (localStorage.getItem('briefready_ed_dark') === '1') {
+      if (localStorage.getItem('briefready_ed_dark') === '0') {
+        document.documentElement.classList.remove('ed-dark');
+      } else {
         document.documentElement.classList.add('ed-dark');
       }
     } catch (e) {}
@@ -23,7 +25,7 @@
   <link rel="stylesheet" href="{% static 'css/styles.css' %}?v=20261230r">
   <link rel="stylesheet" href="{% static 'css/ui_editorial.css' %}?v=20261230a">
 </head>
-<body class="{% block body_class %}{% endblock %}" data-page="{% block page_id %}public{% endblock %}" data-brief-id="{% block brief_id %}public{% endblock %}" data-ui="{{ ui_theme|default:'classic' }}">
+<body class="{% block body_class %}{% endblock %}" data-page="{% block page_id %}public{% endblock %}" data-brief-id="{% block brief_id %}public{% endblock %}" data-ui="{{ ui_theme|default:'editorial' }}">
   <a class="skip-link" href="#main">Skip to content</a>
   {% block body %}{% endblock %}
   <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="true"></div>

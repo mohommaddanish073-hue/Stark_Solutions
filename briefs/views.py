@@ -1387,7 +1387,7 @@ def ui_template_file(request, brief_id, template_id):
 @require_POST
 def set_ui_theme(request):
     """Toggle between Classic (Warm Sunset) and Editorial (Obsidian/Copper) UI."""
-    current = request.session.get("briefready_ui", "classic")
+    current = request.session.get("briefready_ui", "editorial")
     requested = (request.POST.get("theme") or "").strip().lower()
     if requested not in ("classic", "editorial"):
         requested = "editorial" if current == "classic" else "classic"
