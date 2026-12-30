@@ -12,6 +12,9 @@
       </button>
     </div>
     <nav class="side-nav" aria-label="Sections">
+      <a class="nav-item" href="/">
+        <i data-lucide="home"></i><span>Home page</span>
+      </a>
       <a class="nav-item{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}" href="{% url 'briefs:dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>
         <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
       </a>

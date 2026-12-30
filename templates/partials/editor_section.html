@@ -5,7 +5,7 @@
       <input class="section-title-input" id="section-title-{{ section.key }}" data-field="title" value="{{ section.title }}" maxlength="120">
       <button class="icon-btn danger" type="button" data-action="remove-section" aria-label="Remove section {{ section.title }}" title="Remove section"><i data-lucide="trash-2"></i></button>
     {% else %}
-      <h2 class="editor-section-title">{{ section.title }}</h2>
+      <h2 class="editor-section-title" id="heading-{{ section.key }}">{{ section.title }}</h2>
       <span class="edited-flag" data-edited-flag{% if not section.is_edited %} hidden{% endif %}>Edited by you</span>
     {% endif %}
   </div>
@@ -20,8 +20,7 @@
     {% for item in section.items %}
       {% if section.key == 'deliverables' %}
       <div class="item-row deliverable-row" data-item>
-        <label class="sr-only" for="item-{{ section.key }}-{{ forloop.counter }}">Deliverable</label>
-        <textarea class="form-control form-control-sm" id="item-{{ section.key }}-{{ forloop.counter }}" data-item-text rows="1" placeholder="Deliverable">{{ item.text }}</textarea>
+        <textarea class="form-control form-control-sm" id="item-{{ section.key }}-{{ forloop.counter }}" data-item-text rows="1" placeholder="Deliverable" aria-labelledby="heading-{{ section.key }}">{{ item.text }}</textarea>
         <div class="done-when">
           <label for="done-{{ section.key }}-{{ forloop.counter }}">Done when</label>
           <input class="form-control form-control-sm" id="done-{{ section.key }}-{{ forloop.counter }}" data-item-done placeholder="To be confirmed" maxlength="500" value="{{ item.done_when }}">
@@ -30,13 +29,28 @@
       </div>
       {% else %}
       <div class="item-row" data-item>
-        <label class="sr-only" for="item-{{ section.key }}-{{ forloop.counter }}">{{ section.title }} item {{ forloop.counter }}</label>
-        <textarea class="form-control form-control-sm" id="item-{{ section.key }}-{{ forloop.counter }}" data-item-text rows="1" placeholder="{{ section.title }}">{{ item.text }}</textarea>
+        <textarea class="form-control form-control-sm" id="item-{{ section.key }}-{{ forloop.counter }}" data-item-text rows="1" placeholder="{{ section.title }}" aria-labelledby="heading-{{ section.key }}">{{ item.text }}</textarea>
         <button class="icon-btn danger" type="button" data-action="remove-item" aria-label="Remove item {{ forloop.counter }}" title="Remove"><i data-lucide="x"></i></button>
       </div>
       {% endif %}
     {% endfor %}
   </div>
   <p class="section-empty" data-empty{% if section.items %} hidden{% endif %}><i data-lucide="circle-dashed"></i> To be confirmed.</p>
+  {% if section.suggestions %}
+  <div class="editor-suggestions" data-editor-suggestions>
+    {% for s in section.suggestions %}
+    <div class="editor-suggestion-box" data-suggestion-box data-point-id="{{ s.point_id }}" data-proposal-id="{{ s.proposal_id }}">
+      <div class="editor-suggestion-meta">
+        <span class="badge-soft">Suggestion (not confirmed)</span>
+        <span class="editor-suggestion-text">{{ s.text }}</span>
+      </div>
+      <div class="row-actions">
+        <button class="btn btn-soft btn-xs" type="button" data-action="accept-suggestion" data-text="{{ s.text }}">Accept</button>
+        <button class="btn btn-danger-soft btn-xs" type="button" data-action="dismiss-suggestion" data-point-id="{{ s.point_id }}" data-proposal-id="{{ s.proposal_id }}">Dismiss</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   <button class="btn btn-soft btn-xs" type="button" data-action="add-item"><i data-lucide="plus"></i> Add {% if section.key == 'deliverables' %}deliverable{% else %}item{% endif %}</button>
 </section>

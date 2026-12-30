@@ -19,9 +19,27 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
 from briefs import forms, models
-from briefs.services import analysis, briefgen, demo, export, gemini, image_gen, questions, rules, scoring, style_preview
+from briefs.services import analysis, briefgen, clarify_choices, demo, export, gemini, image_gen, questions, rules, scoring, style_preview
 
 logger = logging.getLogger("briefs")
+
+
+def custom_404(request, exception=None):
+    exc_text = str(exception or "").lower()
+    is_missing_brief = (
+        "brief not found" in exc_text
+        or request.path.startswith("/briefs/")
+    )
+    return render(
+        request,
+        "404.html",
+        {"is_missing_brief": is_missing_brief},
+        status=404,
+    )
+
+
+def custom_500(request):
+    return render(request, "500.html", status=500)
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -522,6 +540,26 @@ def answer_point(request, brief_id, point_id):
         choice = str(data.get("choice") or "").strip()
         own = str(data.get("answer_text") or "").strip()
         mode = str(data.get("mode") or "").strip()
+        if choice == "not_sure":
+            old_status = point.effective_label
+            with transaction.atomic():
+                point.answer = ""
+                point.answer_source = ""
+                point.answer_at = None
+                point.status = models.Point.STATUS_UNCLEAR
+                point.save()
+                _record(
+                    point,
+                    old_value="",
+                    new_value="Not sure",
+                    old_status=old_status,
+                    new_status="Unclear",
+                    actor=models.Point.SOURCE_CLIENT,
+                )
+            _after_change(brief)
+            nxt = _next_open_point(brief, point)
+            base = reverse("briefs:clarify", args=[brief.id])
+            return redirect(f"{base}?point={nxt.id}" if nxt else base)
         text = own or _choice_label(point, choice)
         error = None
         if not text:
@@ -1086,13 +1124,35 @@ def clarify(request, brief_id):
     if not vague_hits and current.status == models.Point.STATUS_UNCLEAR:
         vague_hits = rules.find_vague_words(brief.original_request)
     vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+    question_text = questions.plain_question(brief, current)
+    choice_bundle = clarify_choices.build_choices(brief, current, vague_words, question_text)
+    if choice_bundle["has_choices"]:
+        new_stored = [
+            {
+                "label": opt["label"],
+                "description": opt["see"],
+                "effect": f"Best if {opt['best_if']} Trade-off: {opt['tradeoff']}",
+            }
+            for opt in choice_bundle["choices"]
+        ]
+        if current.choices != new_stored:
+            current.choices = new_stored
+            current.save(update_fields=["choices"])
+        smart_choices = choice_bundle["choices"]
+    else:
+        smart_choices = []
     context = {
         "brief": brief,
         "summary": False,
         "point": current,
         "vague_words": vague_words,
+        "smart_choices": smart_choices,
+        "smart_word_type": choice_bundle["word_type"],
+        "smart_business": choice_bundle["business"],
+        "smart_budget": choice_bundle["budget"],
+        "is_modern_style": False,
         "show_template_upload": bool(vague_words),
-        "show_suggestion_collages": bool(vague_words and choices),
+        "show_suggestion_collages": bool(vague_words and not smart_choices and choices),
         "templates_for_point": list(current.ui_templates.all()),
         "point_label": current.effective_label,
         "open_points": [_point_row(point) for point in open_points],
@@ -1101,8 +1161,8 @@ def clarify(request, brief_id):
         "progress_pct": round(100 * (index + 1) / len(open_points)),
         "prev_point": open_points[index - 1] if index > 0 else None,
         "next_point": open_points[index + 1] if index < len(open_points) - 1 else None,
-        "question_text": questions.plain_question(brief, current),
-        "choices": choices,
+        "question_text": question_text,
+        "choices": smart_choices or choices,
         "links": links,
         "draft": draft,
         "error_message": message,
@@ -1147,13 +1207,20 @@ def suggestion_image_file(request, brief_id, point_id, choice_index):
 
 
 # --- Editor ------------------------------------------------------------------
-def _section_ctx(section: models.Section) -> dict:
+def _section_ctx(section: models.Section, suggestions: list[dict] | None = None) -> dict:
     items = []
     for item in section.items:
         if isinstance(item, dict):
-            items.append({"text": item.get("text") or "", "done_when": item.get("done_when") or ""})
+            raw_text = item.get("text") or ""
+            items.append({
+                "text": briefgen.strip_heading_prefix(section.title, raw_text),
+                "done_when": item.get("done_when") or "",
+            })
         elif item:
-            items.append({"text": str(item), "done_when": ""})
+            items.append({
+                "text": briefgen.strip_heading_prefix(section.title, str(item)),
+                "done_when": "",
+            })
     return {
         "key": section.key,
         "title": section.title,
@@ -1161,6 +1228,7 @@ def _section_ctx(section: models.Section) -> dict:
         "is_edited": section.is_edited,
         "review_changed": section.review_changed,
         "is_custom": section.is_custom,
+        "suggestions": suggestions or [],
     }
 
 
@@ -1168,7 +1236,24 @@ def _section_ctx(section: models.Section) -> dict:
 def editor(request, brief_id):
     brief = _owned_brief(request, brief_id)
     points = list(brief.points.prefetch_related("proposals"))
-    sections = [_section_ctx(section) for section in brief.sections.all()]
+    suggestions_by_key: dict[str, list[dict]] = {}
+    for pt in points:
+        if pt.status not in (models.Point.STATUS_UNCLEAR, models.Point.STATUS_MISSING):
+            continue
+        pending = pt.pending_proposals()
+        if not pending:
+            continue
+        target_key = briefgen.section_for(pt.category)
+        for pr in pending:
+            text = (pr.text or "").strip()
+            if text:
+                suggestions_by_key.setdefault(target_key, []).append({
+                    "point_id": pt.id,
+                    "proposal_id": pr.id,
+                    "category": pt.category,
+                    "text": briefgen.strip_heading_prefix(pt.category, text),
+                })
+    sections = [_section_ctx(section, suggestions_by_key.get(section.key, [])) for section in brief.sections.all()]
     visible = questions.visible_questions(brief)
     return render(
         request,

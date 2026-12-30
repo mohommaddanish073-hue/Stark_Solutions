@@ -1,0 +1,197 @@
+<div class="mod-preview-wrap">
+  {% if ch.preview_variant == 'style_bold' %}
+  <div class="mod-preview mod-preview-bold" data-modern-preview="bold" aria-label="Bold layout preview for {{ business.brand }}">
+    <div class="mod-bold-bar">
+      <span class="mod-bold-brand">{{ business.brand|upper }}</span>
+      <div class="mod-bold-links">{% for nav in business.nav %}<span>{{ nav }}</span>{% endfor %}</div>
+      <span class="mod-bold-cart">Bag <b data-cart-count>0</b></span>
+    </div>
+    <div class="mod-bold-hero">
+      <div>
+        <span class="mod-bold-tag">FEATURED</span>
+        <h4>{{ business.hero_title }}</h4>
+        <p>{{ business.hero_sub }}</p>
+      </div>
+      <div class="mod-bold-hero-tile" aria-hidden="true"><span>01</span></div>
+    </div>
+    <div class="mod-bold-grid">
+      {% for item in business.items %}
+      <div class="mod-bold-card">
+        <div class="mod-bold-img tone-{% cycle 'a' 'b' 'c' %}" aria-hidden="true">
+          {% if business.local_image %}<img class="cp-local-img" src="{{ business.local_image }}" alt="">{% endif %}
+          <span>{{ item.tag }}</span>
+        </div>
+        <strong>{{ item.name }}</strong>
+        <small class="mod-item-meta">{{ item.meta }}</small>
+        <div class="mod-bold-row">
+          <span class="mod-price">{{ item.price }}</span>
+          <button class="mod-add-btn" type="button" data-action="mod-cart-bounce">{{ business.action }}</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant == 'style_elegant' %}
+  <div class="mod-preview mod-preview-elegant" data-modern-preview="elegant" aria-label="Elegant layout preview for {{ business.brand }}">
+    <div class="mod-el-stage">
+      <div class="mod-el-glass-nav">
+        <span class="mod-el-brand">{{ business.brand }}</span>
+        <div class="mod-el-links">{% for nav in business.nav %}<span>{{ nav }}</span>{% endfor %}</div>
+        <span class="mod-el-bag">Bag (0)</span>
+      </div>
+      <div class="mod-el-hero-bg" aria-hidden="true"></div>
+      <div class="mod-el-hero-copy">
+        <span class="mod-el-eyebrow">CURATED</span>
+        <h4>{{ business.hero_title }}</h4>
+        <span class="mod-el-cta">{{ business.action }}</span>
+      </div>
+    </div>
+    <div class="mod-el-grid">
+      {% for item in business.items %}
+      <div class="mod-el-card">
+        <div class="mod-el-thumb el-{% cycle 'a' 'b' 'c' %}" aria-hidden="true">
+          {% if business.local_image %}<img class="cp-local-img" src="{{ business.local_image }}" alt="">{% else %}<i class="mod-el-zoom"></i>{% endif %}
+        </div>
+        <strong>{{ item.name }}</strong>
+        <span>{{ item.meta }} · {{ item.price }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant == 'style_clean_grid' %}
+  <div class="cp-preview cp-clean-grid" aria-label="Clean grid layout preview for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><div class="mod-min-links">{% for nav in business.nav %}<span>{{ nav }}</span>{% endfor %}</div></div>
+    <div class="cp-clean-cards">
+      {% for item in business.items %}
+      <div class="cp-clean-card">
+        <div class="cp-clean-thumb">{% if business.local_image %}<img class="cp-local-img" src="{{ business.local_image }}" alt="">{% endif %}</div>
+        <strong>{{ item.name }}</strong>
+        <span class="cp-clean-meta">{{ item.meta }}</span>
+        <div class="cp-clean-foot"><b>{{ item.price }}</b><span>{{ business.action }}</span></div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant == 'style_minimal' %}
+  <div class="mod-preview mod-preview-minimal" data-modern-preview="minimalist" aria-label="Minimalist layout preview for {{ business.brand }}">
+    <div class="mod-min-bar">
+      <span class="mod-min-brand">{{ business.brand|upper }}</span>
+      <div class="mod-min-links">{% for nav in business.nav %}<span>{{ nav }}</span>{% endfor %}</div>
+      <span class="mod-min-bag">Cart</span>
+    </div>
+    <div class="mod-min-hero mod-fade-item" style="--stagger: 0">
+      <div class="mod-min-hero-copy">
+        <span class="mod-min-kicker">ESSENTIALS</span>
+        <h4>{{ business.hero_title }}</h4>
+        <span class="mod-min-link">{{ business.action }} &rarr;</span>
+      </div>
+      <div class="mod-min-hero-art" aria-hidden="true"></div>
+    </div>
+    <div class="mod-min-grid">
+      {% for item in business.items %}
+      <div class="mod-min-card mod-fade-item" style="--stagger: {{ forloop.counter }}">
+        <div class="mod-min-thumb m-{% cycle 'a' 'b' 'c' %}" aria-hidden="true">
+          {% if business.local_image %}<img class="cp-local-img" src="{{ business.local_image }}" alt="">{% endif %}
+        </div>
+        <strong>{{ item.name }}</strong>
+        <span>{{ item.meta }} · {{ item.price }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant|slice:":6" == 'speed_' %}
+  <div class="cp-preview cp-speed" aria-label="Loading behaviour preview for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><span class="cp-badge">{% if ch.preview_variant == 'speed_instant' %}Text first{% elif ch.preview_variant == 'speed_progressive' %}Smooth boxes{% else %}Instant switch{% endif %}</span></div>
+    <div class="cp-speed-track"><div class="cp-speed-fill {{ ch.preview_variant }}"></div></div>
+    <div class="cp-mini-grid">
+      {% for item in business.items %}
+      <div class="cp-mini-card">
+        <div class="cp-skel-img {% if ch.preview_variant == 'speed_progressive' %}is-shimmer{% elif ch.preview_variant == 'speed_rich' %}is-ready{% endif %}"></div>
+        <strong>{{ item.name }}</strong>
+        <span>{{ item.meta }} · {{ item.price }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant|slice:":9" == 'security_' %}
+  <div class="cp-preview cp-login" aria-label="Login security preview for {{ business.brand }}">
+    <div class="cp-login-card">
+      <span class="cp-login-brand">&#128274; {{ business.brand }}</span>
+      <strong>{% if ch.preview_variant == 'security_email' %}Email &amp; password sign-in{% elif ch.preview_variant == 'security_otp' %}Phone code sign-in{% else %}2-step verified sign-in{% endif %}</strong>
+      {% if ch.preview_variant == 'security_email' %}
+      <div class="cp-fake-input">Email address</div>
+      <div class="cp-fake-input">Password</div>
+      <span class="cp-fake-btn">Sign in</span>
+      {% elif ch.preview_variant == 'security_otp' %}
+      <div class="cp-fake-input">+91 98XXX XXXXX</div>
+      <div class="cp-otp-row"><span>4</span><span>8</span><span>2</span><span>9</span></div>
+      <span class="cp-fake-btn">Verify code</span>
+      {% else %}
+      <div class="cp-fake-input">Password + device check</div>
+      <div class="cp-otp-row"><span>7</span><span>1</span><span>5</span><span>3</span></div>
+      <span class="cp-fake-btn">Verify &amp; enter</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant|slice:":5" == 'ease_' %}
+  <div class="cp-preview cp-ease" aria-label="Steps preview for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><span class="cp-badge">{% if ch.preview_variant == 'ease_simple' %}1 step{% elif ch.preview_variant == 'ease_guided' %}3 steps{% else %}Filter &amp; jump{% endif %}</span></div>
+    {% if ch.preview_variant == 'ease_simple' %}
+    <div class="cp-ease-hero">
+      <strong>{{ business.items.0.name }} · {{ business.items.0.price }}</strong>
+      <span class="cp-fake-btn">{{ business.action }}</span>
+    </div>
+    {% elif ch.preview_variant == 'ease_guided' %}
+    <div class="cp-steps"><span class="is-on">1. Pick item</span><span>2. Confirm</span><span>3. Done</span></div>
+    <div class="cp-mini-grid">
+      {% for item in business.items %}
+      <div class="cp-mini-card"><strong>{{ item.name }}</strong><span>{{ item.meta }} · {{ item.price }}</span></div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="cp-chips"><span class="is-on">All</span>{% for nav in business.nav %}<span>{{ nav }}</span>{% endfor %}</div>
+    <div class="cp-mini-grid">
+      {% for item in business.items %}
+      <div class="cp-mini-card"><strong>{{ item.name }}</strong><span>{{ item.meta }} · {{ item.price }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% elif ch.preview_variant|slice:":5" == 'size_' %}
+  <div class="cp-preview cp-scale" aria-label="User capacity preview for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><span class="cp-badge">{{ ch.metric }}</span></div>
+    <div class="cp-size-row">
+      <strong class="cp-size-num">{{ ch.metric }}</strong>
+      <div class="cp-speed-track" style="flex:1"><div class="cp-speed-fill" style="width: {{ ch.bar_pct }}%"></div></div>
+    </div>
+    <div class="cp-mini-grid">
+      {% for item in business.items %}
+      <div class="cp-mini-card"><strong>{{ item.name }}</strong><span>{{ item.meta }} · {{ item.price }}</span></div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% elif ch.preview_variant == 'compare_card' %}
+  <div class="cp-preview cp-compare" aria-label="Comparison card for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><span class="cp-badge">{{ ch.label }}</span></div>
+    <div class="cp-sec-list">
+      {% for k, v in ch.compare_rows %}
+      <div class="cp-sec-row"><span><strong>{{ k }}</strong></span><span>{{ v }}</span></div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% else %}
+  <div class="cp-preview cp-text-card" aria-label="Summary card for {{ business.brand }}">
+    <div class="cp-bar"><span class="cp-brand">{{ business.brand }}</span><span class="cp-badge">{{ ch.label }}</span></div>
+    <p class="cp-hint">{{ ch.card_note|default:ch.see }}</p>
+  </div>
+  {% endif %}
+</div>

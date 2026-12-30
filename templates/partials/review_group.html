@@ -9,9 +9,10 @@
           {% if r.key == 'confirmed' %}<i data-lucide="check"></i>{% elif r.key == 'missing' %}<i data-lucide="x"></i>{% elif r.key == 'na' %}<i data-lucide="minus"></i>{% else %}<i data-lucide="alert-circle"></i>{% endif %}
         </span>
         <span class="point-name">{{ r.name }}</span>
-        {% if not r.is_open or r.key == 'proposed' %}
-          <span class="status-chip status-chip-{{ r.key }} point-status">{{ r.label }}</span>
+        {% if r.pending %}
+          <span class="badge-soft point-suggestion-note">Suggestion available</span>
         {% endif %}
+        <span class="status-chip status-chip-{{ r.key }} point-status">{{ r.label }}</span>
         <i class="chevron" data-lucide="chevron-down"></i>
       </button>
       {% if r.is_open %}

@@ -90,7 +90,44 @@
 
   <form method="post" action="{% url 'briefs:point_answer' brief.id point.id %}" id="clarify-form" novalidate data-page-form="clarify">
     {% csrf_token %}
-    {% if choices %}
+    {% if smart_choices %}
+    <fieldset class="clarify-block">
+      <legend class="block-label">Pick the closest choice</legend>
+      <p class="hint-line style-scroll-hint"><i data-lucide="sparkles"></i> Tailored for <strong>{{ smart_business.name }}</strong>{% if smart_budget.raw %} · Budget: <strong>{{ smart_budget.raw }}</strong>{% endif %}. Compare the previews below &mdash; nothing is picked automatically.</p>
+      <div class="choice-showcase-list">
+        {% for ch in smart_choices %}
+        <label class="choice-card choice-showcase-card choice-tone-{{ forloop.counter0 }}">
+          <input type="radio" name="choice" value="{{ ch.index }}"{% if draft.choice == ch.index|stringformat:"s" %} checked{% endif %}>
+          <div class="showcase-head">
+            <div class="showcase-head-left">
+              <span class="showcase-radio" aria-hidden="true"></span>
+              <span class="showcase-title-group">
+                <span class="showcase-option-tag">
+                  Option {{ forloop.counter }}
+                  {% if ch.recommended %}<span class="rec-badge">Recommended</span>{% endif %}
+                </span>
+                <span class="choice-label">{{ ch.label }}</span>
+              </span>
+            </div>
+            <span class="showcase-select-pill">
+              <span class="pill-pick">Select</span>
+              <span class="pill-selected"><i data-lucide="check"></i> Selected</span>
+            </span>
+          </div>
+          {% include 'partials/clarify_option_preview.html' with ch=ch business=smart_business %}
+          <div class="showcase-desc-box">
+            <p class="choice-desc"><strong>What you get:</strong> {{ ch.see }}</p>
+            <p class="choice-best-if"><strong>Best if&hellip;</strong> {{ ch.best_if }}</p>
+            <p class="choice-tradeoff"><strong>Trade-off:</strong> {{ ch.tradeoff }}</p>
+            {% if ch.recommended and ch.recommended_reason %}
+            <p class="choice-rec-reason"><i data-lucide="star"></i> <strong>Why recommended:</strong> {{ ch.recommended_reason }}</p>
+            {% endif %}
+          </div>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% elif choices %}
     <fieldset class="clarify-block">
       <legend class="block-label">Pick the closest choice</legend>
       {% if show_suggestion_collages %}
@@ -160,6 +197,16 @@
       <textarea class="form-control" id="answer-text" name="answer_text" rows="3" maxlength="600" placeholder="Type the answer in your own words.">{{ draft.answer }}</textarea>
     </div>
 
+    <div class="clarify-block">
+      <label class="choice-card not-sure-card">
+        <input type="radio" name="choice" value="not_sure"{% if draft.choice == 'not_sure' %} checked{% endif %}>
+        <span class="choice-body">
+          <span class="choice-label">Not sure</span>
+          <span class="choice-desc">Leave this point Unclear for now and move to the next question.</span>
+        </span>
+      </label>
+    </div>
+
     <fieldset class="clarify-block">
       <legend class="block-label">Who gave this answer?</legend>
       <div class="who-grid">
@@ -189,11 +236,11 @@
     <form class="ref-form" data-form="add-link" data-point-id="{{ point.id }}" data-brief-id="{{ brief.id }}" novalidate>
       <div class="row g-2">
         <div class="col-12 col-md-6">
-          <label class="sr-only" for="ref-url">Reference link</label>
+          <label class="form-label" for="ref-url">Reference link</label>
           <input class="form-control" id="ref-url" name="url" type="url" placeholder="https://example.com/inspo" maxlength="500">
         </div>
         <div class="col-12 col-md-4">
-          <label class="sr-only" for="ref-note">What do you like about it?</label>
+          <label class="form-label" for="ref-note">What do you like about it? <span class="optional">Optional</span></label>
           <input class="form-control" id="ref-note" name="note" placeholder="What do you like about it?" maxlength="240">
         </div>
         <div class="col-12 col-md-2">
@@ -214,12 +261,12 @@
       <input type="hidden" name="point_id" value="{{ point.id }}">
       <div class="row g-2">
         <div class="col-12 col-md-6">
-          <label class="sr-only" for="template-file">Template image or video</label>
+          <label class="form-label" for="template-file">Template image or video</label>
           <input class="form-control" id="template-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime">
         </div>
         <div class="col-12 col-md-4">
-          <label class="sr-only" for="template-caption">Short note</label>
-          <input class="form-control" id="template-caption" name="caption" placeholder="Short note: what do you like?" maxlength="160">
+          <label class="form-label" for="template-caption">Short note <span class="optional">Optional</span></label>
+          <input class="form-control" id="template-caption" name="caption" placeholder="What do you like?" maxlength="160">
         </div>
         <div class="col-12 col-md-2">
           <button class="btn btn-soft w-100" type="submit">Add template</button>

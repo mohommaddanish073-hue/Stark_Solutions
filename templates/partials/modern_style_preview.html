@@ -1,0 +1,120 @@
+{% with label_lower=ch.label|lower %}
+<div class="mod-preview-wrap">
+  {% if 'bold' in label_lower %}
+  <div class="mod-preview mod-preview-bold" data-modern-preview="bold" aria-label="Bold e-commerce layout preview">
+    <div class="mod-bold-bar">
+      <span class="mod-bold-brand">DROP CLUB</span>
+      <div class="mod-bold-links"><span>Drops</span><span>Tees</span><span>Kicks</span></div>
+      <span class="mod-bold-cart" aria-label="Preview cart count">Bag <b data-cart-count>0</b></span>
+    </div>
+    <div class="mod-bold-hero">
+      <div>
+        <span class="mod-bold-tag">NEW DROP</span>
+        <h4>Streetwear made loud.</h4>
+        <p>High-contrast cards built to pop on every scroll.</p>
+      </div>
+      <div class="mod-bold-hero-tile" aria-hidden="true">
+        <span>01</span>
+      </div>
+    </div>
+    <div class="mod-bold-grid">
+      <div class="mod-bold-card">
+        <div class="mod-bold-img tone-a" aria-hidden="true"><span>HOT</span></div>
+        <strong>Boxy Hoodie</strong>
+        <div class="mod-bold-row">
+          <span class="mod-price">$68</span>
+          <button class="mod-add-btn" type="button" data-action="mod-cart-bounce">Add to cart</button>
+        </div>
+      </div>
+      <div class="mod-bold-card">
+        <div class="mod-bold-img tone-b" aria-hidden="true"><span>NEW</span></div>
+        <strong>Cargo Pant</strong>
+        <div class="mod-bold-row">
+          <span class="mod-price">$84</span>
+          <button class="mod-add-btn" type="button" data-action="mod-cart-bounce">Add to cart</button>
+        </div>
+      </div>
+      <div class="mod-bold-card">
+        <div class="mod-bold-img tone-c" aria-hidden="true"><span>LTD</span></div>
+        <strong>Studio Cap</strong>
+        <div class="mod-bold-row">
+          <span class="mod-price">$34</span>
+          <button class="mod-add-btn" type="button" data-action="mod-cart-bounce">Add to cart</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="mod-client-line"><i data-lucide="sparkles"></i> Energetic cards that lift on hover with a bouncy Add to cart button.</p>
+
+  {% elif 'elegant' in label_lower or 'classic' in label_lower or 'luxury' in label_lower %}
+  <div class="mod-preview mod-preview-elegant" data-modern-preview="elegant" aria-label="Elegant e-commerce layout preview">
+    <div class="mod-el-stage">
+      <div class="mod-el-glass-nav">
+        <span class="mod-el-brand">Maison Vale</span>
+        <div class="mod-el-links"><span>Atelier</span><span>Lookbook</span><span>Archive</span></div>
+        <span class="mod-el-bag">Bag (0)</span>
+      </div>
+      <div class="mod-el-hero-bg" aria-hidden="true"></div>
+      <div class="mod-el-hero-copy">
+        <span class="mod-el-eyebrow">AUTUMN EDIT</span>
+        <h4>Quiet luxury, tailored slowly.</h4>
+        <span class="mod-el-cta">Explore collection</span>
+      </div>
+    </div>
+    <div class="mod-el-grid">
+      <div class="mod-el-card">
+        <div class="mod-el-thumb el-a" aria-hidden="true"><i class="mod-el-zoom"></i></div>
+        <strong>Silk Trench</strong>
+        <span>$420</span>
+      </div>
+      <div class="mod-el-card">
+        <div class="mod-el-thumb el-b" aria-hidden="true"><i class="mod-el-zoom"></i></div>
+        <strong>Merino Knit</strong>
+        <span>$260</span>
+      </div>
+      <div class="mod-el-card">
+        <div class="mod-el-thumb el-c" aria-hidden="true"><i class="mod-el-zoom"></i></div>
+        <strong>Satin Skirt</strong>
+        <span>$295</span>
+      </div>
+    </div>
+  </div>
+  <p class="mod-client-line"><i data-lucide="sparkles"></i> Refined boutique feel with a frosted glass menu bar and gentle slow zoom.</p>
+
+  {% else %}
+  <div class="mod-preview mod-preview-minimal" data-modern-preview="minimalist" aria-label="Minimalist e-commerce layout preview">
+    <div class="mod-min-bar">
+      <span class="mod-min-brand">QUIET FORM</span>
+      <div class="mod-min-links"><span>Shop</span><span>Journal</span><span>About</span></div>
+      <span class="mod-min-bag">Cart</span>
+    </div>
+    <div class="mod-min-hero mod-fade-item" style="--stagger: 0">
+      <div class="mod-min-hero-copy">
+        <span class="mod-min-kicker">ESSENTIALS</span>
+        <h4>Less clutter. Clearer choices.</h4>
+        <span class="mod-min-link">View catalog &rarr;</span>
+      </div>
+      <div class="mod-min-hero-art" aria-hidden="true"></div>
+    </div>
+    <div class="mod-min-grid">
+      <div class="mod-min-card mod-fade-item" style="--stagger: 1">
+        <div class="mod-min-thumb m-a" aria-hidden="true"></div>
+        <strong>Linen Shirt</strong>
+        <span>$58</span>
+      </div>
+      <div class="mod-min-card mod-fade-item" style="--stagger: 2">
+        <div class="mod-min-thumb m-b" aria-hidden="true"></div>
+        <strong>Cotton Tote</strong>
+        <span>$36</span>
+      </div>
+      <div class="mod-min-card mod-fade-item" style="--stagger: 3">
+        <div class="mod-min-thumb m-c" aria-hidden="true"></div>
+        <strong>Wide Trouser</strong>
+        <span>$74</span>
+      </div>
+    </div>
+  </div>
+  <p class="mod-client-line"><i data-lucide="sparkles"></i> Calm, roomy layout where products fade in softly as shoppers scroll.</p>
+  {% endif %}
+</div>
+{% endwith %}

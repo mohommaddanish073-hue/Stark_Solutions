@@ -66,18 +66,20 @@
     </section>
   </div>
   <aside class="editor-side" aria-label="Brief tools">
-    <details class="card request-readonly">
-      <summary><i data-lucide="message-square-quote"></i> Client request (read only)</summary>
-      <p class="request-text">{{ brief.original_request }}</p>
-      {% if clarifications %}
-      <div class="request-clarified" data-request-clarified>
-        <span class="request-clarified-title">Added from clarification</span>
-        <ul class="request-clarified-list">
-          {% for item in clarifications %}<li>{{ item }}</li>{% endfor %}
-        </ul>
+    <details class="card request-readonly" id="client-request-details">
+      <summary aria-expanded="false" aria-controls="client-request-panel"><i data-lucide="message-square-quote"></i> Client request (read only)</summary>
+      <div id="client-request-panel">
+        <p class="request-text">{{ brief.original_request }}</p>
+        {% if clarifications %}
+        <div class="request-clarified" data-request-clarified>
+          <span class="request-clarified-title">Added from clarification</span>
+          <ul class="request-clarified-list">
+            {% for item in clarifications %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        <p class="hint-line"><i data-lucide="lock"></i> Change the request on the Review screen to reanalyze it.</p>
       </div>
-      {% endif %}
-      <p class="hint-line"><i data-lucide="lock"></i> Change the request on the Review screen to reanalyze it.</p>
     </details>
     <button class="btn btn-outline-red btn-sm btn-block" type="button" data-action="add-section"><i data-lucide="plus"></i> Add section</button>
     <p class="hint-line"><i data-lucide="save"></i> Press Save Brief to store your edits. Unsaved edits show a marker and a warning if you leave.</p>

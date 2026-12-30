@@ -26,7 +26,7 @@ from reportlab.platypus import (
 )
 
 from briefs import models
-from briefs.services import briefgen, local, questions, rules
+from briefs.services import briefgen, image_gen, local, questions, rules
 
 FONT_DIR = settings.BASE_DIR / "static" / "fonts"
 FONT_REGULAR = "PlusJakartaSans-Medium"
@@ -151,15 +151,28 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
+def _draw_fit_string(c, text: str, x: float, y: float, font_name: str, font_size: float, max_width: float, align: str = "left"):
+    """Draw a full string without truncating it; shrink font slightly only if wider than max_width."""
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    size = font_size
+    while size > 5.8 and pdfmetrics.stringWidth(clean, font_name, size) > max_width:
+        size -= 0.4
+    c.setFont(font_name, size)
+    if align == "right":
+        c.drawRightString(x, y, clean)
+    else:
+        c.drawString(x, y, clean)
+
+
 def _draw_header(c, title: str, first: bool, status_label: str = "Draft"):
     width, height = A4
     top = height - 13 * mm
     _draw_mark(c, MARGIN_X, top - 2, 0.48)
     _draw_wordmark(c, MARGIN_X + 28, top + 2, 13.5)
-    c.setFont(FONT_REGULAR, 8.2)
     c.setFillColor(MUTED)
-    right_label = f"Project Brief  \u00b7  {status_label}" if first else _short(title, 54)
-    c.drawRightString(width - MARGIN_X, top + 4, right_label)
+    right_label = f"Project Brief  \u00b7  {status_label}" if first else (title or "Untitled brief")
+    max_w = max(80, width - 2 * MARGIN_X - 110)
+    _draw_fit_string(c, right_label, width - MARGIN_X, top + 4, FONT_REGULAR, 8.2, max_w, align="right")
     c.setStrokeColor(LINE)
     c.setLineWidth(0.6)
     c.line(MARGIN_X, top - 9, width - MARGIN_X, top - 9)
@@ -189,9 +202,11 @@ class NumberedCanvas(pdfcanvas.Canvas):
         self.setStrokeColor(LINE)
         self.setLineWidth(0.55)
         self.line(MARGIN_X, 14 * mm, width - MARGIN_X, 14 * mm)
-        self.setFont(FONT_REGULAR, 7.8)
         self.setFillColor(MUTED)
-        self.drawString(MARGIN_X, 9.8 * mm, "BriefReady  \u00b7  " + _short(self._footer_title, 55))
+        footer_left = "BriefReady  \u00b7  " + (self._footer_title or "Untitled brief")
+        max_w = max(100, width - 2 * MARGIN_X - 75)
+        _draw_fit_string(self, footer_left, MARGIN_X, 9.8 * mm, FONT_REGULAR, 7.8, max_w, align="left")
+        self.setFont(FONT_REGULAR, 7.8)
         self.drawRightString(width - MARGIN_X, 9.8 * mm, f"Page {self._pageNumber} of {count}")
         self.restoreState()
 
@@ -379,6 +394,105 @@ def _video_box(name: str, caption: str, styles):
 
 
 # --- Deterministic classification & conflict engine --------------------------
+_MEANINGLESS_EXACT = {
+    "na", "n/a", "none", "nothing", "nil", "null", "tbd", "tbc", "todo",
+    "idk", "i don't know", "dont know", "don't know", "not sure", "unsure",
+    "maybe", "perhaps", "depends", "it depends", "later", "will decide later",
+    "decide later", "we will see", "we'll see", "whatever", "anything", "any",
+    "yes", "no", "ok", "okay", "k", "fine", "good", "nice", "great", "cool",
+    "best", "same", "skip", "test", "testing", "abc", "xyz", "asdf", "qwerty",
+    "foo", "bar", "blah", "stuff", "things", "something", "normal", "standard",
+    "regular", "default", "basic", "usual", "simple", "modern", "clean", "sleek",
+    "professional", "creative", "trendy", "minimal", "fast", "easy", "secure",
+}
+
+_KNOWN_FEATURES = (
+    ("user login", "User login"),
+    ("login", "User login"),
+    ("sign up", "User registration / sign up"),
+    ("registration", "User registration / sign up"),
+    ("product pages", "Product pages"),
+    ("product page", "Product pages"),
+    ("product catalog", "Product catalog"),
+    ("product listing", "Product listing"),
+    ("online payment", "Online payment"),
+    ("payment gateway", "Payment gateway integration"),
+    ("checkout", "Checkout flow"),
+    ("shopping cart", "Shopping cart"),
+    ("cart", "Shopping cart"),
+    ("wishlist", "Wishlist"),
+    ("search", "Search"),
+    ("filters", "Product filters"),
+    ("filtering", "Product filters"),
+    ("admin panel", "Admin panel"),
+    ("admin dashboard", "Admin dashboard"),
+    ("dashboard", "Dashboard"),
+    ("order tracking", "Order tracking"),
+    ("order history", "Order history"),
+    ("reviews", "Customer reviews"),
+    ("ratings", "Customer ratings"),
+    ("coupons", "Coupons / discounts"),
+    ("discounts", "Coupons / discounts"),
+    ("contact form", "Contact form"),
+    ("booking", "Booking system"),
+    ("notifications", "Notifications"),
+    ("email notifications", "Email notifications"),
+    ("inventory", "Inventory management"),
+    ("mobile responsive", "Mobile-responsive layout"),
+    ("responsive", "Mobile-responsive layout"),
+    ("seo", "SEO optimization"),
+    ("analytics", "Analytics"),
+    ("blog", "Blog"),
+    ("chat", "Live chat / support"),
+    ("multi-language", "Multi-language support"),
+    ("multilingual", "Multi-language support"),
+    ("dark mode", "Dark mode"),
+    ("social login", "Social login"),
+)
+
+_CORE_REQUIRED_CHECKS = (
+    (("budget", "price", "cost"), 2, "Budget", "What is the allocated budget for this project?"),
+    (("deadline", "timeline", "launch", "delivery date"), 2, "Deadline", "What is the exact project launch deadline?"),
+    (("definition of done", "acceptance", "done when"), 3, "Definition of done", "What must be working or delivered for the project to qualify as complete?"),
+    (("revisions", "revision"), 4, "Revisions", "How many revision rounds are included?"),
+    (("references", "reference", "inspiration"), 4, "References", "Can you provide 2 to 3 reference websites or visual examples you like?"),
+)
+
+_NEGATION_MARKERS = (
+    "no ", "not ", "without ", "don't want", "dont want", "do not want",
+    "skip ", "remove ", "drop ", "exclude ", "won't need", "wont need",
+    "not needed", "not required", "never",
+)
+
+
+_REQUEST_ONLY_PATTERNS = (
+    "provide link", "send link", "share link", "add link", "need link",
+    "provide reference", "send reference", "share reference", "provide example",
+    "send example", "share example", "will share", "will send", "i'll send",
+    "i will send", "share later", "send later", "provide later", "to be shared",
+    "to be provided", "ask client", "upload later", "coming soon",
+)
+
+
+def _has_url(text: str) -> bool:
+    return bool(re.search(r"https?://\S+", text or "", flags=re.I))
+
+
+def _is_request_only_answer(text: str) -> bool:
+    """Return True if an option only asks for something (e.g. 'Provide Links') instead of answering."""
+    lower = " ".join((text or "").lower().split()).strip(" .!?,;:-_")
+    if not lower:
+        return False
+    if _has_url(lower):
+        return False
+    return any(pat in lower for pat in _REQUEST_ONLY_PATTERNS)
+
+
+def _is_reference_category(category: str) -> bool:
+    cat = (category or "").lower()
+    return "reference" in cat or "inspiration" in cat
+
+
 def _is_vague_phrase(text: str) -> bool:
     """Return True if the text is primarily vague words (e.g. 'modern and clean')."""
     raw = (text or "").strip()
@@ -392,48 +506,274 @@ def _is_vague_phrase(text: str) -> bool:
     return bool(tokens) and (len(vague_tokens) / len(tokens)) >= 0.5
 
 
+def _is_meaningless_answer(text: str) -> bool:
+    """Return True for blank, junk, keyboard-mash, non-answer, request-only, or purely vague replies."""
+    raw = " ".join((text or "").split()).strip()
+    if not raw:
+        return True
+    if _is_request_only_answer(raw):
+        return True
+    lower = raw.lower().strip(" .!?,;:-_")
+    if not lower or lower in _MEANINGLESS_EXACT:
+        return True
+    if not re.search(r"[a-z0-9]", lower):
+        return True
+    # Purely repeated single character (e.g. "aaaa", "----")
+    alpha = re.sub(r"[^a-z]", "", lower)
+    if alpha and len(set(alpha)) == 1 and len(alpha) >= 2:
+        return True
+    # Very short answer unless it contains digits (e.g. "2", "3x")
+    if len(lower) < 3 and not re.search(r"\d", lower):
+        return True
+    # Reject keyboard-mash strings (e.g. "asdfgh", "qwertyui", "zxcvbn")
+    if " " not in lower and any(mash in lower for mash in ("asdf", "qwerty", "zxcv", "hjkl")):
+        return True
+    # Random consonant-only mash (e.g. "bcdfgh", "xzwqp")
+    if len(alpha) >= 5 and " " not in lower and not re.search(r"[aeiou]", alpha):
+        return True
+    # Reject generic filler phrases like "we will talk about it later"
+    if any(p in lower for p in ("don't know", "dont know", "not sure", "decide later", "figure it out later", "up to you", "you decide")):
+        return True
+    # Answer consisting solely of vague words (e.g. "modern and clean")
+    if _is_vague_phrase(raw):
+        return True
+    return False
+
+
+def _strip_category_prefix(category: str, text: str) -> str:
+    """Remove redundant leading 'Category: ' prefix from a requirement or section line."""
+    clean = " ".join(str(text or "").split()).strip()
+    cat = (category or "").strip()
+    if cat and clean.lower().startswith(cat.lower() + ":"):
+        return clean[len(cat) + 1:].strip()
+    # Also strip common generic prefixes if present
+    for prefix in ("objective:", "audience:", "budget:", "deadline:", "revisions:", "visual style:", "modern:", "style:", "references:", "deliverables:"):
+        if clean.lower().startswith(prefix):
+            return clean[len(prefix):].strip()
+    return clean
+
+
+def _dedupe_values(lines: list[str], category: str = "") -> list[str]:
+    """Deduplicate lines after stripping redundant category prefixes."""
+    result = []
+    seen = set()
+    for line in lines:
+        clean = _strip_category_prefix(category, line) if category else _strip_category_prefix("", line)
+        key = _norm(re.sub(r"(?<=\d),(?=\d)", "", clean))
+        if clean and key and key not in seen:
+            seen.add(key)
+            result.append(clean)
+    return result
+
+
+def _detect_category(brief, points) -> str:
+    """Detect a clear, accurate project category from request/title/type."""
+    combined = " ".join(filter(None, [brief.original_request, brief.title, brief.project_type])).lower()
+    if any(k in combined for k in ("e-commerce", "ecommerce", "online store", "online shop", "clothing store", "shopping cart", "product pages")):
+        return "E-commerce Website"
+    if any(k in combined for k in ("mobile app", "ios app", "android app", "flutter", "react native")):
+        return "Mobile App"
+    if any(k in combined for k in ("web app", "saas", "dashboard", "portal", "crm")):
+        return "Web Application"
+    if any(k in combined for k in ("portfolio", "landing page", "brochure site", "website", "blog")):
+        return "Website"
+    if any(k in combined for k in ("thumbnail", "youtube cover")):
+        return "Thumbnail Design"
+    if any(k in combined for k in ("logo", "brand identity", "branding")):
+        return "Logo Design"
+    if any(k in combined for k in ("video editing", "youtube video", "reel", "short video", "promo video")):
+        return "Video Editing"
+    if any(k in combined for k in ("graphic design", "poster", "flyer", "banner", "social media post")):
+        return "Graphic Design"
+    if any(k in combined for k in ("copywriting", "article", "content writing", "writing")):
+        return "Writing"
+    raw_type = (brief.project_type or "").strip()
+    return raw_type if raw_type and raw_type.lower() != "other" else "General Project"
+
+
+def _section_key_for_point(category: str, value: str = "") -> str:
+    """Map a point/answer accurately to its PDF specification section."""
+    cat = (category or "").lower().strip()
+    val = (value or "").lower().strip()
+    # Style / vague aesthetic words ALWAYS belong in Design Preferences
+    if any(k in cat for k in ("visual", "style", "modern", "aesthetic", "theme", "tone", "look", "feel", "minimal", "bold", "elegant", "colour", "color", "design", "creative", "brand", "mood")):
+        return "creative_direction"
+    if any(k in cat for k in ("budget", "price", "cost", "pricing", "fee", "rate")):
+        return "budget"
+    if any(k in cat for k in ("deadline", "timeline", "launch", "delivery", "due date", "schedule")):
+        return "deadline"
+    if any(k in cat for k in ("revision", "change", "feedback round", "edits")):
+        return "revisions"
+    if any(k in cat for k in ("definition of done", "acceptance", "sign off", "sign-off", "complete")):
+        return "revisions"
+    if any(k in cat for k in ("payment", "hosting", "domain", "platform", "tech", "stack", "integration", "spec", "format", "dimension", "size", "content owner", "number of", "seo", "performance", "speed", "security")):
+        return "specifications"
+    if any(k in cat for k in ("audience", "customer", "target")):
+        return "audience"
+    if any(k in cat for k in ("reference", "inspiration", "link", "example", "moodboard")):
+        return "references"
+    if any(k in cat for k in ("objective", "goal", "purpose", "aim")):
+        return "objective"
+    # Fallback: check if value itself describes visual design
+    if any(k in val for k in ("minimalist", "bold and vibrant", "classic and elegant", "editorial", "palette", "typography", "serif")):
+        return "creative_direction"
+    return "features"
+
+
+def _extract_request_features(original_request: str, existing_points: list) -> list[dict]:
+    """Extract every concrete feature mentioned in the original request as its own requirement."""
+    req = (original_request or "").strip()
+    if not req:
+        return []
+    req_lower = req.lower()
+    existing_norms = {
+        _norm(p.category) for p in existing_points
+    } | {
+        _norm(p.value) for p in existing_points if p.value
+    } | {
+        _norm(p.quote) for p in existing_points if p.quote
+    }
+
+    found = []
+    seen_labels = set()
+
+    def already_covered(label: str, phrase: str) -> bool:
+        nl, np = _norm(label), _norm(phrase)
+        if nl in seen_labels:
+            return True
+        for ex in existing_norms:
+            if not ex:
+                continue
+            if nl and (nl == ex or nl in ex or ex in nl):
+                return True
+            if np and (np == ex or np in ex):
+                return True
+        return False
+
+    # 1. Check well-known concrete features
+    for phrase, label in _KNOWN_FEATURES:
+        match = re.search(r"\b" + re.escape(phrase) + r"\b", req_lower)
+        if not match:
+            continue
+        if already_covered(label, phrase):
+            continue
+        exact_quote = req[match.start():match.end()]
+        seen_labels.add(_norm(label))
+        found.append({
+            "category": label,
+            "value": exact_quote.capitalize(),
+            "status": "confirmed",
+            "quote": exact_quote,
+            "evidence": f'Original request quote: "{exact_quote}"',
+            "is_virtual": True,
+        })
+
+    # 2. Check comma/'and'-separated items introduced by "with ..." or "including ..."
+    for m in re.finditer(r"\b(?:with|including|includes|need|features?)\s+([^.?!;]+)", req, flags=re.I):
+        clause = m.group(1).strip()
+        parts = re.split(r",\s*|\s+and\s+", clause)
+        for raw_part in parts:
+            part = re.sub(r"^(?:a|an|the|some|good|nice|modern|simple|basic)\s+", "", raw_part.strip(), flags=re.I).strip()
+            if not part or len(part) < 4 or len(part) > 48:
+                continue
+            if re.search(r"\b(?:budget|rs\.?|inr|usd|\$|deadline|month|week|year|my|business|for)\b", part, flags=re.I):
+                continue
+            if _is_meaningless_answer(part):
+                continue
+            label = part[:1].upper() + part[1:]
+            if already_covered(label, part):
+                continue
+            seen_labels.add(_norm(label))
+            found.append({
+                "category": label,
+                "value": part,
+                "status": "confirmed",
+                "quote": raw_part.strip(),
+                "evidence": f'Original request quote: "{raw_part.strip()}"',
+                "is_virtual": True,
+            })
+    return found
+
+
 def _has_client_evidence(point) -> bool:
-    return bool(
-        point.quote_verified
-        or (point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip())
-    )
+    if point.quote_verified:
+        return True
+    if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
+        return not _is_meaningless_answer(point.answer)
+    return False
 
 
-def _classify_point(point) -> str:
+def _classify_point(point, has_brief_links: bool = False) -> str:
     """Deterministic classification: 'confirmed' | 'unclear' | 'missing' | 'na'."""
     if point.status == models.Point.STATUS_NA:
         return "na"
-    if point.status == models.Point.STATUS_MISSING:
-        if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
+    # References stay Missing until a real URL is entered (request-only options like 'Provide Links' don't count)
+    if _is_reference_category(point.category):
+        if has_brief_links or _has_url(point.answer) or _has_url(point.quote) or _has_url(point.value):
             return "confirmed"
         return "missing"
-    if point.status == models.Point.STATUS_CONFIRMED and _has_client_evidence(point):
+    # Reject meaningless or request-only client answers
+    if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
+        if _is_request_only_answer(point.answer):
+            return "missing" if point.status == models.Point.STATUS_MISSING else "unclear"
+        if _is_meaningless_answer(point.answer):
+            return "unclear"
+        return "confirmed"
+    if point.status == models.Point.STATUS_MISSING:
+        return "missing"
+    if point.status == models.Point.STATUS_CONFIRMED and point.quote_verified:
         return "confirmed"
     return "unclear"
 
 
-def _is_truly_confirmed(point) -> bool:
-    return _classify_point(point) == "confirmed"
+def _is_truly_confirmed(point, has_brief_links: bool = False) -> bool:
+    return _classify_point(point, has_brief_links=has_brief_links) == "confirmed"
 
 
 def _extract_numeric_tokens(text: str) -> set[str]:
     return {t.replace(",", "") for t in re.findall(r"\d[\d,]*(?:\.\d+)?", text or "")}
 
 
-def _detect_genuine_conflicts(point) -> list[dict]:
-    """Flag a conflict ONLY between two mutually incompatible client-stated/confirmed values.
+def _detect_genuine_conflicts(point, original_request: str = "") -> list[dict]:
+    """Flag a conflict when a client answer contradicts the original request or confirmed value.
 
     - Freelancer proposals NEVER create a conflict.
     - Refining vague original wording (e.g. 'modern' -> 'Minimalist') is NOT a conflict.
-    - Wording differences with overlapping meaning are NOT a conflict.
+    - Rejects meaningless answers (they stay Unclear instead of creating noise).
     """
     if point.answer_source != models.Point.SOURCE_CLIENT or not (point.answer or "").strip():
+        return []
+    answer = point.answer.strip()
+    if _is_meaningless_answer(answer):
         return []
 
     original = (point.value or "").strip()
     quote = (point.quote or "").strip() if point.quote_verified else ""
-    base = original or quote
-    answer = point.answer.strip()
+    base = quote or original
+    req_lower = (original_request or "").lower()
+    ans_lower = answer.lower()
+    cat_lower = (point.category or "").lower()
+
+    # Check direct negation against a confirmed feature/statement in the request
+    if base and not _is_vague_phrase(base):
+        if any(neg in ans_lower for neg in _NEGATION_MARKERS):
+            base_is_neg = any(neg in base.lower() for neg in _NEGATION_MARKERS)
+            if not base_is_neg:
+                return [{
+                    "category": point.category,
+                    "value_a": base,
+                    "source_a": "Original client request" if quote else "Recorded requirement value",
+                    "value_b": answer,
+                    "source_b": f"Client clarification ({point.answer_at:%d %b %Y})" if point.answer_at else "Client clarification",
+                    "decision": f"Confirm whether {point.category.lower()} should be included: \"{base}\" or \"{answer}\".",
+                }]
+
+    # If point had no base, look for explicit budget/amount in original request when category is budget
+    if not base and cat_lower in ("budget", "price", "cost") and req_lower:
+        amounts = rules.find_amounts(original_request)
+        if amounts:
+            base = amounts[0]["text"]
+            quote = base
 
     if not base:
         return []
@@ -446,8 +786,6 @@ def _detect_genuine_conflicts(point) -> list[dict]:
     if not nb or not na or nb == na or nb in na or na in nb:
         return []
 
-    # Check if this is a budget/deadline/quantity contradiction or clearly incompatible client values.
-    cat_lower = (point.category or "").lower()
     base_nums = _extract_numeric_tokens(base)
     ans_nums = _extract_numeric_tokens(answer)
     numeric_clash = bool(base_nums and ans_nums and base_nums != ans_nums)
@@ -456,7 +794,6 @@ def _detect_genuine_conflicts(point) -> list[dict]:
     ans_dates = {d["text"].lower() for d in rules.find_dates(answer)}
     date_clash = bool(base_dates and ans_dates and base_dates != ans_dates)
 
-    # For factual/numeric/date fields, different numbers or dates are genuine conflicts.
     if numeric_clash or date_clash:
         return [{
             "category": point.category,
@@ -467,8 +804,7 @@ def _detect_genuine_conflicts(point) -> list[dict]:
             "decision": f"Confirm which {point.category.lower()} applies: \"{base}\" or \"{answer}\".",
         }]
 
-    # For non-numeric categories (e.g. style/objective), require low word overlap before flagging.
-    if cat_lower in ("budget", "deadline", "timeline", "price", "cost", "revisions"):
+    if cat_lower in ("budget", "deadline", "timeline", "price", "cost", "revisions", "payment methods", "platform"):
         return [{
             "category": point.category,
             "value_a": base,
@@ -481,11 +817,11 @@ def _detect_genuine_conflicts(point) -> list[dict]:
     return []
 
 
-def _collect_all_conflicts(points) -> list[dict]:
+def _collect_all_conflicts(points, original_request: str = "") -> list[dict]:
     conflicts = []
     seen = set()
     for point in points:
-        for item in _detect_genuine_conflicts(point):
+        for item in _detect_genuine_conflicts(point, original_request=original_request):
             key = (_norm(item["category"]), _norm(item["value_a"]), _norm(item["value_b"]))
             if key not in seen:
                 seen.add(key)
@@ -553,19 +889,22 @@ def _build_outstanding_questions(brief, points, conflicts: list[dict]) -> list[d
         text = q_by_point.get(p.id) or questions.plain_question(brief, p)
         add_row(rank, f"P{rank}", p.category, status_text, text)
 
-    # 3. Ensure core project decisions are asked if absent from confirmed requirements.
-    core_checks = [
-        (("budget", "price", "cost"), 2, "Budget", "What is the allocated budget for this project?"),
-        (("deadline", "timeline", "launch"), 2, "Deadline", "What is the exact project launch deadline?"),
-        (("definition of done", "acceptance"), 3, "Definition of done", "What must be working or delivered for the project to qualify as complete?"),
-        (("revisions", "revision"), 4, "Revisions", "How many revision rounds are included?"),
-        (("references", "reference"), 4, "References", "Can you provide 2 to 3 reference websites or visual examples you like?"),
-    ]
-    for aliases, rank, label, default_q in core_checks:
-        has_confirmed = any(any(a in c for a in aliases) for c in confirmed_cats)
-        already_listed = any(any(a in _norm(r["category"]) for a in aliases) for r in rows)
-        if not has_confirmed and not already_listed:
-            add_row(rank, f"P{rank}", label, "Missing", default_q)
+    # 3. Only add core project decisions when they are NOT already tracked as a point
+    # AND the brief is not already 100% resolved on its active points.
+    has_unresolved_points = any(_classify_point(p) in ("unclear", "missing") for p in points)
+    if has_unresolved_points:
+        core_checks = [
+            (("budget", "price", "cost"), 2, "Budget", "What is the allocated budget for this project?"),
+            (("deadline", "timeline", "launch"), 2, "Deadline", "What is the exact project launch deadline?"),
+            (("definition of done", "acceptance"), 3, "Definition of done", "What must be working or delivered for the project to qualify as complete?"),
+            (("revisions", "revision"), 4, "Revisions", "How many revision rounds are included?"),
+            (("references", "reference"), 4, "References", "Can you provide 2 to 3 reference websites or visual examples you like?"),
+        ]
+        for aliases, rank, label, default_q in core_checks:
+            has_confirmed = any(any(a in c for a in aliases) for c in confirmed_cats)
+            already_listed = any(any(a in _norm(r["category"]) for a in aliases) for r in rows)
+            if not has_confirmed and not already_listed:
+                add_row(rank, f"P{rank}", label, "Missing", default_q)
 
     # 4. Custom standalone questions.
     for q in brief.questions.filter(point__isnull=True):
@@ -575,27 +914,41 @@ def _build_outstanding_questions(brief, points, conflicts: list[dict]) -> list[d
     return rows
 
 
-def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[dict]) -> dict:
-    """Honest deterministic metrics. Never shows 99% or 100% while unresolved items remain."""
-    confirmed = [p for p in points if _classify_point(p) == "confirmed"]
-    unclear = [p for p in points if _classify_point(p) == "unclear"]
-    missing = [p for p in points if _classify_point(p) == "missing"]
-    na = [p for p in points if _classify_point(p) == "na"]
+def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[dict], extra_features: list[dict] | None = None) -> dict:
+    """Honest deterministic metrics. Counts extracted features AND core missing decisions."""
+    has_links = brief.links.exists()
+    confirmed = [p for p in points if _classify_point(p, has_brief_links=has_links) == "confirmed"]
+    unclear = [p for p in points if _classify_point(p, has_brief_links=has_links) == "unclear"]
+    missing = [p for p in points if _classify_point(p, has_brief_links=has_links) == "missing"]
+    na = [p for p in points if _classify_point(p, has_brief_links=has_links) == "na"]
     pending_proposals = [
         (p, pr)
         for p in points
+        if _classify_point(p, has_brief_links=has_links) in ("unclear", "missing")
         for pr in p.pending_proposals()
-        if (pr.text or "").strip()
+        if (pr.text or "").strip() and not _is_meaningless_answer(pr.text)
     ]
 
-    applicable = len(confirmed) + len(unclear) + len(missing)
+    # Count core missing decisions only when active points still have unresolved items
+    core_missing_labels = []
+    if unclear or missing:
+        point_cats_norm = {_norm(p.category) for p in points}
+        for aliases, _rank, label, _q in _CORE_REQUIRED_CHECKS:
+            if not any(any(a in c for a in aliases) for c in point_cats_norm):
+                core_missing_labels.append(label)
+
+    confirmed_count = len(confirmed) + len(extra_features or [])
+    unclear_count = len(unclear)
+    missing_count = len(missing) + len(core_missing_labels)
+
+    applicable = confirmed_count + unclear_count + missing_count
     if applicable > 0:
-        pct_raw = Decimal("100") * Decimal(len(confirmed)) / Decimal(applicable)
+        pct_raw = Decimal("100") * Decimal(confirmed_count) / Decimal(applicable)
         percent = int(pct_raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     else:
         percent = 0
 
-    unresolved_count = len(unclear) + len(missing)
+    unresolved_count = unclear_count + missing_count
     genuinely_approved = (
         brief.state == models.Brief.STATE_SAVED
         and applicable > 0
@@ -614,9 +967,10 @@ def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[d
         status_detail = "Draft (pending client confirmation)"
 
     return {
-        "confirmed_count": len(confirmed),
-        "unclear_count": len(unclear),
-        "missing_count": len(missing),
+        "confirmed_count": confirmed_count,
+        "unclear_count": unclear_count,
+        "missing_count": missing_count,
+        "core_missing_labels": core_missing_labels,
         "na_count": len(na),
         "applicable": applicable,
         "percent": percent,
@@ -630,12 +984,16 @@ def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[d
     }
 
 
-def _evidence_text(point) -> str:
-    cls = _classify_point(point)
+def _evidence_text(point, has_brief_links: bool = False) -> str:
+    cls = _classify_point(point, has_brief_links=has_brief_links)
+    if _is_reference_category(point.category) and cls == "missing":
+        return "No reference URL provided yet. Requests like 'Provide Links' do not count as an answer."
     if cls == "missing":
         return "Not provided in the original client request."
     if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
         when = f" ({point.answer_at:%d %b %Y})" if point.answer_at else ""
+        if _is_meaningless_answer(point.answer):
+            return f"Rejected answer{when}: \"{point.answer.strip()}\" (kept Unclear)."
         return f"Client clarification{when}: \"{point.answer.strip()}\""
     if point.quote_verified:
         return f"Original request quote: \"{point.quote.strip()}\""
@@ -659,21 +1017,132 @@ def _section_text_items(section: dict | None) -> list[dict]:
 
 
 # --- PDF section builders ----------------------------------------------------
-def _build_deliverables(story, sections_map, points, styles):
+def _render_style_card_flowable(style_label: str, brand_name: str, styles):
+    """Draw a clean vector preview card in the PDF when no cached style image exists on disk."""
+    lower = (style_label or "").lower()
+    if "bold" in lower:
+        bg, fg, accent, note = colors.HexColor("#111111"), colors.white, colors.HexColor("#BEF264"), "High-contrast bold cards with energetic hover lift & Add to cart bounce"
+    elif "elegant" in lower or "classic" in lower or "luxury" in lower:
+        bg, fg, accent, note = colors.HexColor("#2E241E"), colors.HexColor("#FAF7F2"), colors.HexColor("#D9B382"), "Warm boutique layout with frosted glass navbar & slow image zoom"
+    else:
+        bg, fg, accent, note = colors.HexColor("#FAF9F7"), colors.HexColor("#18181B"), colors.HexColor("#57534E"), "Calm, roomy layout with soft scroll fade-in"
+    brand_style = ParagraphStyle("pv_brand", fontName=FONT_BOLD, fontSize=11, leading=13, textColor=accent)
+    title_style = ParagraphStyle("pv_title", fontName=FONT_BOLD, fontSize=12.5, leading=16, textColor=fg)
+    note_style = ParagraphStyle("pv_note", fontName=FONT_REGULAR, fontSize=8.5, leading=12, textColor=fg)
+    inner = [
+        Paragraph(escape((brand_name or "YOUR STORE").upper()), brand_style),
+        Spacer(1, 3),
+        Paragraph(escape(f"Selected visual style: {style_label}"), title_style),
+        Spacer(1, 2),
+        Paragraph(escape(note), note_style),
+    ]
+    card = Table([[inner]], colWidths=[CONTENT_WIDTH * 0.9])
+    card.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), bg),
+        ("BOX", (0, 0), (-1, -1), 0.9, accent),
+        ("LINEBEFORE", (0, 0), (0, -1), 3.5, accent),
+        ("LEFTPADDING", (0, 0), (-1, -1), 12),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ("TOPPADDING", (0, 0), (-1, -1), 10),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+    ]))
+    return card
+
+
+def _selected_style_image_block(brief, points, styles, has_brief_links: bool = False):
+    """Return flowables embedding the client's selected visual style image directly under Visual style."""
+    style_pts = [
+        p for p in points
+        if _section_key_for_point(p.category, p.answer or p.value) == "creative_direction"
+    ]
+    for p in style_pts:
+        cls = _classify_point(p, has_brief_links=has_brief_links)
+        if cls != "confirmed":
+            continue
+        chosen_label = (p.answer or p.confirmed_value or "").strip()
+        if not chosen_label or _is_meaningless_answer(chosen_label):
+            continue
+        chosen_idx = None
+        choices = p.choices or []
+        if choices:
+            for i, ch in enumerate(choices):
+                lbl = (ch.get("label") or "").strip()
+                if lbl and lbl.lower() == chosen_label.lower():
+                    chosen_idx = i
+                    break
+        candidate_indices = [chosen_idx] if chosen_idx is not None else []
+        if chosen_idx is not None:
+            path = image_gen.find_cached_file(brief.id, p.id, chosen_idx)
+            if path is not None:
+                flowable = _image_flowable(str(path), CONTENT_WIDTH * 0.9, 78 * mm)
+                if flowable is not None:
+                    cap_label = (choices[chosen_idx].get("label") if chosen_idx < len(choices) else "") or chosen_label
+                    return [
+                        Paragraph(f"<b>Visual style image ({escape(cap_label)}):</b>", styles["body"]),
+                        Spacer(1, 3),
+                        flowable,
+                        Spacer(1, 2),
+                    ]
+        # Fallback: uploaded template image linked to this style point
+        tpl = brief.ui_templates.filter(point=p, kind="image").first()
+        if tpl is not None:
+            try:
+                flowable = _image_flowable(tpl.file.path, CONTENT_WIDTH * 0.9, 78 * mm)
+            except Exception:  # noqa: BLE001
+                flowable = None
+            if flowable is not None:
+                return [
+                    Paragraph(f"<b>Visual style image ({escape(chosen_label)}):</b>", styles["body"]),
+                    Spacer(1, 3),
+                    flowable,
+                    Spacer(1, 2),
+                ]
+        # Guaranteed crisp vector style preview card matching the client's chosen style
+        return [
+            Paragraph("<b>Visual style preview:</b>", styles["body"]),
+            Spacer(1, 3),
+            _render_style_card_flowable(chosen_label, brief.title or "Your Store", styles),
+            Spacer(1, 2),
+        ]
+    return []
+
+
+def _split_pages_from_text(text: str) -> list[str]:
+    """Split a deliverable description mentioning multiple pages into separate checklist rows."""
+    raw = (text or "").strip()
+    if not raw or "page" not in raw.lower():
+        return []
+    m = re.search(r"(?:pages?\s*[:\-]|with\s+)([^.?!;]+?)(?:\s+pages?)?(?:[.?!;]|$)", raw, flags=re.I)
+    if not m:
+        return []
+    chunk = m.group(1)
+    if "," not in chunk and " and " not in chunk.lower():
+        return []
+    pages = []
+    for part in re.split(r",\s*|\s+and\s+", chunk, flags=re.I):
+        clean = re.sub(r"\bpages?\b", "", part, flags=re.I).strip(" :-–—")
+        clean = re.sub(r"^(?:a|an|the)\s+", "", clean, flags=re.I).strip()
+        if clean and 2 <= len(clean) <= 36 and not _is_meaningless_answer(clean):
+            pages.append(clean[:1].upper() + clean[1:] + " page")
+    return pages if len(pages) >= 2 else []
+
+
+def _build_deliverables(story, sections_map, points, styles, extra_features: list[dict] | None = None, has_brief_links: bool = False):
     heading = Paragraph("6. Deliverables Checklist", styles["h2"])
     items = _section_text_items(sections_map.get("deliverables"))
-    seen = set()
+    seen_titles = set()
     rows = []
 
     def add_deliverable(title: str, desc: str, done_when: str, status_text: str, st_style):
-        key = _norm(title + " " + desc)
-        if not key or key in seen:
+        clean_title = _strip_category_prefix("", title).strip()
+        key = _norm(clean_title)
+        if not key or key in seen_titles:
             return
-        seen.add(key)
+        seen_titles.add(key)
         box = Table([[""]], colWidths=[3.4 * mm], rowHeights=[3.4 * mm])
         box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.75, INK), ("BACKGROUND", (0, 0), (-1, -1), colors.white)]))
-        detail_parts = [Paragraph(f"<b>{escape(title)}</b>", styles["body"])]
-        if desc:
+        detail_parts = [Paragraph(f"<b>{escape(clean_title)}</b>", styles["body"])]
+        if desc and _norm(desc) != key:
             detail_parts.append(Paragraph(_para_text(desc), styles["small"]))
         rows.append([
             box,
@@ -682,33 +1151,88 @@ def _build_deliverables(story, sections_map, points, styles):
             Paragraph(escape(status_text), st_style),
         ])
 
+    # Include extracted concrete features from original request (each listed once)
+    for feat in extra_features or []:
+        add_deliverable(
+            feat["category"],
+            "",
+            "Confirmed in original request",
+            "Pending",
+            styles["status_ok"],
+        )
+
+    # Track which point categories are genuinely client-confirmed
+    confirmed_cats = {
+        _norm(p.category)
+        for p in points
+        if _classify_point(p, has_brief_links=has_brief_links) == "confirmed"
+    }
+
     for item in items:
         raw = (item.get("text") or "").strip()
+        if not raw or raw.lower() == "to be confirmed.":
+            continue
+        prefix = raw.split(":", 1)[0].strip() if ":" in raw else ""
+        if _section_key_for_point(prefix, raw) == "creative_direction":
+            continue
+        cleaned = _strip_category_prefix(prefix, raw)
+        if _is_meaningless_answer(cleaned):
+            continue
         done_when = (item.get("done_when") or "").strip() or "To be confirmed"
-        parts = raw.split(":", 1)
-        title = parts[0].strip() if len(parts) == 2 and len(parts[0].strip()) <= 45 else raw[:80]
-        desc = parts[1].strip() if len(parts) == 2 and len(parts[0].strip()) <= 45 else ""
-        is_defined = "to be confirmed" not in done_when.lower()
+        # Split multi-page deliverables into separate checklist rows
+        page_rows = _split_pages_from_text(cleaned)
+        is_confirmed_item = bool(prefix and _norm(prefix) in confirmed_cats)
+        if page_rows:
+            for pg in page_rows:
+                add_deliverable(
+                    pg,
+                    "",
+                    "Confirmed with client" if is_confirmed_item else "To be confirmed",
+                    "Pending",
+                    styles["status_ok"] if is_confirmed_item else styles["status_warn"],
+                )
+            continue
+        title = prefix if (prefix and len(prefix) <= 45 and _norm(prefix) != "deliverables") else cleaned[:80]
+        desc = cleaned if title == prefix else ""
         add_deliverable(
             title,
             desc,
             done_when,
-            "Pending" if not is_defined else "In Progress",
-            styles["status_warn"] if is_defined else styles["status_miss"],
+            "Pending" if "to be confirmed" in done_when.lower() else "In Progress",
+            styles["status_ok"] if is_confirmed_item else styles["status_warn"],
         )
 
     for p in points:
-        if (p.category or "").lower() in ("deliverables", "pages", "features"):
-            cls = _classify_point(p)
-            val = p.confirmed_value if cls == "confirmed" else (p.value or "")
-            st = "Completed" if False else "Pending"
-            st_style = styles["status_ok"] if cls == "confirmed" else styles["status_warn"]
+        cat_norm = _norm(p.category)
+        if _section_key_for_point(p.category, p.value) != "features" and cat_norm not in ("deliverables", "pages", "features"):
+            continue
+        if cat_norm == "deliverables" and rows:
+            continue
+        cls = _classify_point(p, has_brief_links=has_brief_links)
+        if cls == "na":
+            continue
+        client_confirmed = cls == "confirmed" and (
+            p.quote_verified
+            or (p.answer_source == models.Point.SOURCE_CLIENT and bool((p.answer or "").strip()) and not _is_meaningless_answer(p.answer))
+        )
+        val = (p.confirmed_value if client_confirmed else "")
+        page_rows = _split_pages_from_text(val)
+        if page_rows:
+            for pg in page_rows:
+                add_deliverable(
+                    pg,
+                    "",
+                    "Confirmed with client" if client_confirmed else "To be confirmed",
+                    "Pending",
+                    styles["status_ok"] if client_confirmed else styles["status_warn"],
+                )
+        else:
             add_deliverable(
                 p.category,
-                val or "Scope to be confirmed by client.",
-                "Confirmed with client" if cls == "confirmed" else "To be confirmed",
-                st,
-                st_style,
+                val if (client_confirmed and val) else "To be confirmed",
+                "Confirmed with client" if client_confirmed else "To be confirmed",
+                "Pending",
+                styles["status_ok"] if client_confirmed else styles["status_warn"],
             )
 
     if not rows:
@@ -783,17 +1307,21 @@ def _vague_words_block(brief, styles):
 
 def _build_story(brief, sections: list[dict], points: list, today: date):
     styles = _styles()
-    conflicts = _collect_all_conflicts(points)
+    has_links = brief.links.exists()
+    extra_features = _extract_request_features(brief.original_request, points)
+    conflicts = _collect_all_conflicts(points, original_request=brief.original_request)
     outstanding_q = _build_outstanding_questions(brief, points, conflicts)
-    metrics = _compute_metrics(brief, points, conflicts, outstanding_q)
+    metrics = _compute_metrics(brief, points, conflicts, outstanding_q, extra_features=extra_features)
     sections_map = _section_lookup(sections)
+    detected_category = _detect_category(brief, points)
 
     story = []
 
-    # 1. Project Information
+    # 1. Project Information (explicitly numbered section, full title, detected category, honest score)
+    story.append(Paragraph("1. Project Information", styles["h2"]))
     story.append(Paragraph(_para_text(brief.title or "Untitled brief"), styles["title"]))
     meta_line = "  \u00b7  ".join([
-        f"Category: {brief.project_type or 'General'}",
+        f"Category: {detected_category}",
         f"Status: {metrics['status_detail']}",
         f"Generated: {today:%d %B %Y}",
     ])
@@ -802,8 +1330,9 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
     story.append(Spacer(1, 3))
     formula_text = (
         f"Confirmed completeness: {metrics['confirmed_count']} of {metrics['applicable']} applicable "
-        f"requirements confirmed ({metrics['percent']}%). Unclear requirements, missing items, and "
-        f"unconfirmed freelancer proposals never count toward confirmed completeness."
+        f"requirements confirmed ({metrics['percent']}%), including {metrics['missing_count']} missing "
+        f"item(s). Unclear requirements, meaningless answers, missing items, and unconfirmed proposals "
+        f"never count toward confirmed completeness."
     )
     story.append(Paragraph(escape(formula_text), styles["small"]))
     if getattr(brief, "analysis_source", models.Brief.ANALYSIS_AI) == models.Brief.ANALYSIS_BASIC:
@@ -854,10 +1383,10 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         overview_lines.append(Paragraph("To be confirmed.", styles["empty"]))
     story.append(KeepTogether([Paragraph("3. Project Overview &amp; Objective", styles["h2"])] + overview_lines))
 
-    # 4. Requirements Analysis
+    # 4. Requirements Analysis (includes extracted features + core missing items)
     req_rows = []
     for p in points:
-        cls = _classify_point(p)
+        cls = _classify_point(p, has_brief_links=has_links)
         if cls == "na":
             continue
         desc = (p.confirmed_value if cls == "confirmed" else p.value) or "Not stated"
@@ -869,7 +1398,21 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
             Paragraph(f"<b>{escape(p.category)}</b>", styles["body"]),
             Paragraph(_para_text(desc), styles["small"]),
             Paragraph(escape(st_label), st_style),
-            Paragraph(_para_text(_evidence_text(p)), styles["small"]),
+            Paragraph(_para_text(_evidence_text(p, has_brief_links=has_links)), styles["small"]),
+        ])
+    for feat in extra_features:
+        req_rows.append([
+            Paragraph(f"<b>{escape(feat['category'])}</b>", styles["body"]),
+            Paragraph(_para_text(feat["value"]), styles["small"]),
+            Paragraph("Confirmed", styles["status_ok"]),
+            Paragraph(_para_text(feat["evidence"]), styles["small"]),
+        ])
+    for label in metrics["core_missing_labels"]:
+        req_rows.append([
+            Paragraph(f"<b>{escape(label)}</b>", styles["body"]),
+            Paragraph("Not provided", styles["small"]),
+            Paragraph("Missing", styles["status_miss"]),
+            Paragraph("Not provided in the original client request.", styles["small"]),
         ])
     heading4 = Paragraph("4. Requirements Analysis", styles["h2"])
     if req_rows:
@@ -889,15 +1432,18 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         cls = _classify_point(p)
         if p.answer_source == models.Point.SOURCE_CLIENT and (p.answer or "").strip():
             when = f"{p.answer_at:%d %b %Y}" if p.answer_at else "Date not recorded"
-            detail = briefgen._choice_detail(p) or p.answer.strip()
+            meaningless = _is_meaningless_answer(p.answer)
+            detail = p.answer.strip() if meaningless else (briefgen._choice_detail(p) or p.answer.strip())
+            status_text = "Rejected \u2014 Unclear" if meaningless else ("Client-confirmed" if cls == "confirmed" else "Needs review")
+            status_style = styles["status_warn"] if (meaningless or cls != "confirmed") else styles["status_ok"]
             clar_rows.append([
                 Paragraph(f"<b>{escape(p.category)}</b>", styles["body"]),
-                Paragraph("Client", styles["status_ok"]),
+                Paragraph("Client", styles["status_ok"] if not meaningless else styles["status_warn"]),
                 Paragraph(_para_text(detail), styles["small"]),
                 Paragraph(escape(when), styles["small"]),
-                Paragraph("Client-confirmed" if cls == "confirmed" else "Needs review", styles["status_ok"] if cls == "confirmed" else styles["status_warn"]),
+                Paragraph(status_text, status_style),
             ])
-        for pr in p.pending_proposals():
+        for pr in (p.pending_proposals() if cls in ("unclear", "missing") else []):
             text = (pr.text or "").strip()
             if text:
                 when = f"{pr.created_at:%d %b %Y}" if getattr(pr, "created_at", None) else "Date not recorded"
@@ -936,32 +1482,86 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
             )
         story.append(_callout_box(lines, bg=RED_BG, border=RED_BORDER, accent=RED))
 
-    # 6. Deliverables Checklist (mandatory)
-    _build_deliverables(story, sections_map, points, styles)
+    # 6. Deliverables Checklist (mandatory, deduplicated, pages as separate rows)
+    _build_deliverables(story, sections_map, points, styles, extra_features=extra_features, has_brief_links=has_links)
 
-    # 7. Creative Direction & Specifications (deduplicated)
+    # 7. Creative Direction & Specifications (ONLY confirmed values; never unconfirmed or rejected!)
+    buckets = {
+        "creative_direction": [],
+        "features": [],
+        "specifications": [],
+        "budget": [],
+        "deadline": [],
+        "revisions": [],
+    }
+    for feat in extra_features:
+        buckets["features"].append(feat["category"])
+
+    unconfirmed_texts = set()
+    confirmed_cats_norm = set()
+    for p in points:
+        cls = _classify_point(p, has_brief_links=has_links)
+        if cls == "na":
+            continue
+        if cls != "confirmed":
+            for t in (p.value, p.answer):
+                if t:
+                    unconfirmed_texts.add(_norm(t))
+            continue
+        confirmed_cats_norm.add(_norm(p.category))
+        target = _section_key_for_point(p.category, p.answer or p.value)
+        if target not in buckets:
+            continue
+        val = (briefgen._choice_detail(p) if p.answer_source == models.Point.SOURCE_CLIENT else "") or p.confirmed_value
+        if val and not _is_meaningless_answer(val):
+            buckets[target].append(_strip_category_prefix(p.category, val))
+
+    # Only carry editor section items through if they are NOT unconfirmed/rejected values
+    section_to_bucket = {
+        "creative_direction": "creative_direction",
+        "visual_style": "creative_direction",
+        "style": "creative_direction",
+        "features": "features",
+        "pages": "features",
+        "scope": "features",
+        "deliverables": "features",
+        "specifications": "specifications",
+        "budget": "budget",
+        "deadline": "deadline",
+        "timeline": "deadline",
+        "revisions": "revisions",
+        "definition_of_done": "revisions",
+        "acceptance": "revisions",
+    }
+    for sk, target in section_to_bucket.items():
+        for item in _section_text_items(sections_map.get(sk)):
+            raw = (item.get("text") or "").strip()
+            if not raw or raw.lower() == "to be confirmed.":
+                continue
+            prefix = raw.split(":", 1)[0].strip() if ":" in raw else ""
+            cleaned = _strip_category_prefix(prefix, raw)
+            if not cleaned or _is_meaningless_answer(cleaned):
+                continue
+            if _norm(cleaned) in unconfirmed_texts:
+                continue
+            # If the prefix matches a point category that is NOT confirmed, skip it
+            if prefix and any(_norm(p.category) == _norm(prefix) and _classify_point(p, has_brief_links=has_links) != "confirmed" for p in points):
+                continue
+            re_target = _section_key_for_point(prefix, raw) if prefix else target
+            final_target = re_target if re_target in buckets else target
+            buckets[final_target].append(cleaned)
+
     spec_defs = [
-        ("Design Preferences", ("creative_direction", "visual_style", "style"), ("visual style", "style", "tone", "aesthetic", "creative direction")),
-        ("Functional Requirements", ("features", "pages", "scope"), ("features", "pages", "deliverables")),
-        ("Technical Specifications", ("specifications",), ("specifications", "hosting", "file format", "platform", "content")),
-        ("Budget", ("budget",), ("budget", "price", "cost")),
-        ("Deadline", ("deadline", "timeline"), ("deadline", "timeline", "launch")),
-        ("Revision Terms", ("revisions", "acceptance"), ("revisions", "definition of done")),
+        ("Design Preferences / Visual Style", "creative_direction"),
+        ("Functional Requirements", "features"),
+        ("Technical Specifications", "specifications"),
+        ("Budget", "budget"),
+        ("Deadline", "deadline"),
+        ("Revision Terms", "revisions"),
     ]
     spec_rows = []
-    for label, sec_keys, pt_cats in spec_defs:
-        collected = []
-        for sk in sec_keys:
-            for item in _section_text_items(sections_map.get(sk)):
-                txt = (item.get("text") or "").strip()
-                if txt and txt.lower() != "to be confirmed.":
-                    collected.append(txt)
-        for p in points:
-            if (p.category or "").lower() in pt_cats:
-                val = p.confirmed_value if _is_truly_confirmed(p) else (p.value or "")
-                if val:
-                    collected.append(val)
-        deduped = _dedupe_lines(collected)
+    for label, bucket_key in spec_defs:
+        deduped = _dedupe_values(buckets[bucket_key], category=label)
         spec_rows.append([
             Paragraph(f"<b>{escape(label)}</b>", styles["body"]),
             Paragraph(_para_text(" \u00b7 ".join(deduped)) if deduped else "To be confirmed", styles["body"] if deduped else styles["empty"]),
@@ -989,7 +1589,11 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         [CONTENT_WIDTH * 0.28, CONTENT_WIDTH * 0.72],
         styles,
     )
+    style_image_block = _selected_style_image_block(brief, points, styles, has_brief_links=has_links)
     story.append(KeepTogether([heading7, spec_table]))
+    if style_image_block:
+        story.append(Spacer(1, 5))
+        story.append(KeepTogether(style_image_block))
 
     # Embedded UI template images / video cards
     templates = list(brief.ui_templates.all())

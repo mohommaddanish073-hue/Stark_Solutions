@@ -121,12 +121,39 @@ def clarified_items(brief: models.Brief) -> list[str]:
     return items
 
 
+def strip_heading_prefix(heading: str, text: str) -> str:
+    """Strip a repeated heading prefix like 'Objective:' or 'Audience:' only at the start."""
+    clean = (text or "").strip()
+    if not clean:
+        return ""
+    h = (heading or "").strip()
+    if h and clean.lower().startswith(h.lower() + ":"):
+        return clean[len(h) + 1:].strip()
+    for prefix in (
+        "objective:",
+        "audience:",
+        "budget:",
+        "deadline:",
+        "revisions:",
+        "references:",
+        "visual style:",
+        "deliverables:",
+        "specifications:",
+        "definition of done:",
+        "overview:",
+    ):
+        if clean.lower().startswith(prefix):
+            return clean[len(prefix):].strip()
+    return clean
+
+
 def _item_text(point) -> str:
     category = point.category.strip()
     value = _choice_detail(point) if point.answer_source == models.Point.SOURCE_CLIENT else ""
     value = (value or point.confirmed_value or "").strip()
-    if value and value.lower() != category.lower():
-        return f"{category}: {value}"
+    value = strip_heading_prefix(category, value)
+    if value:
+        return value
     return category
 
 
@@ -140,13 +167,8 @@ def build_generated(brief: models.Brief) -> dict[str, dict]:
         key = section_for(point.category)
         buckets[key].append({"text": _item_text(point), "done_when": ""})
 
-    # Open points stay open, but a suggestion goes into the main brief.
-    for point in points:
-        if point.status not in (models.Point.STATUS_UNCLEAR, models.Point.STATUS_MISSING):
-            continue
-        text = _suggestion_item_text(point)
-        if text:
-            buckets[section_for(point.category)].append({"text": text, "done_when": ""})
+    # Unaccepted AI suggestions NEVER fill /edit/ textareas.
+    # They are shown separately with Accept / Dismiss controls until accepted as "Proposed".
 
     buckets["overview"] = [{"text": brief.overview.strip(), "done_when": ""}] if brief.overview.strip() else []
 

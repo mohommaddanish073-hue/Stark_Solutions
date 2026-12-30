@@ -24,16 +24,41 @@
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
+  var activeToasts = {};
+
   function toast(message, type) {
     var region = document.getElementById('toast-region');
     if (!region || !message) return;
+    var isError = type === 'error';
+    region.setAttribute('role', isError ? 'alert' : 'status');
+    region.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+
+    var key = (type || 'info') + '::' + message;
+    if (activeToasts[key]) {
+      window.clearTimeout(activeToasts[key].hideTimer);
+      window.clearTimeout(activeToasts[key].removeTimer);
+      activeToasts[key].el.classList.remove('is-leaving');
+      scheduleToastRemoval(key);
+      return;
+    }
+
     var el = document.createElement('div');
     el.className = 'br-toast' + (type ? ' toast-' + type : '');
     el.textContent = message;
     region.appendChild(el);
-    window.setTimeout(function () {
-      el.classList.add('is-leaving');
-      window.setTimeout(function () { el.remove(); }, 220);
+    activeToasts[key] = { el: el, hideTimer: null, removeTimer: null };
+    scheduleToastRemoval(key);
+  }
+
+  function scheduleToastRemoval(key) {
+    var entry = activeToasts[key];
+    if (!entry) return;
+    entry.hideTimer = window.setTimeout(function () {
+      entry.el.classList.add('is-leaving');
+      entry.removeTimer = window.setTimeout(function () {
+        entry.el.remove();
+        delete activeToasts[key];
+      }, 220);
     }, 2600);
   }
 
@@ -66,17 +91,37 @@
     try {
       response = await fetch(url, options);
     } catch (networkError) {
-      var offline = new Error('Could not reach BriefReady. Check your connection and try again.');
+      var offline = new Error("Couldn't save. Please try again.");
       offline.payload = {};
+      offline.retryable = true;
       throw offline;
     }
     var payload = null;
     try { payload = await response.json(); } catch (e) { payload = null; }
     if (!response.ok || !payload || payload.ok === false) {
-      var message = (payload && payload.message) || 'Something went wrong. Try again.';
+      var message = '';
+      var retryable = false;
+      if (response.status === 404) {
+        message = 'This item no longer exists. Refresh the page.';
+      } else if (response.status === 403) {
+        message = 'Your session expired. Reload and try again.';
+      } else if (response.status === 400) {
+        var fieldErr = '';
+        if (payload && payload.fields && typeof payload.fields === 'object') {
+          var firstKey = Object.keys(payload.fields)[0];
+          if (firstKey) fieldErr = String(payload.fields[firstKey]);
+        }
+        message = fieldErr || (payload && payload.message) || 'Please check the entered value.';
+      } else if (response.status >= 500) {
+        message = "Couldn't save. Please try again.";
+        retryable = true;
+      } else {
+        message = (payload && payload.message) || "Couldn't save. Please try again.";
+      }
       var error = new Error(message);
       error.payload = payload || {};
       error.status = response.status;
+      error.retryable = retryable;
       throw error;
     }
     return payload;
@@ -719,7 +764,7 @@
     function autoGrow(el) {
       if (!el || el.tagName !== 'TEXTAREA') return;
       el.style.height = 'auto';
-      el.style.height = Math.min(el.scrollHeight + 2, 320) + 'px';
+      el.style.height = Math.max(98, el.scrollHeight + 4) + 'px';
     }
 
     function initTextareas() {
@@ -776,7 +821,11 @@
       text.rows = 1;
       text.dataset.itemText = '';
       text.maxLength = 4000;
-      text.setAttribute('aria-label', sectionTitle || 'Item');
+      if (document.getElementById('heading-' + sectionKey)) {
+        text.setAttribute('aria-labelledby', 'heading-' + sectionKey);
+      } else {
+        text.setAttribute('aria-label', sectionTitle || 'Item');
+      }
 
       if (sectionKey === 'deliverables') {
         row.classList.add('deliverable-row');
@@ -954,6 +1003,41 @@
       setDirty(true);
     };
 
+    clickActions['accept-suggestion'] = function (el) {
+      var box = el.closest('[data-suggestion-box]');
+      var sec = el.closest('.editor-section');
+      if (!box || !sec) return;
+      var text = (el.dataset.text || '').trim();
+      var items = sec.querySelector('[data-items]');
+      var row = buildItemRow(sec.dataset.sectionKey, sectionTitleOf(sec));
+      var input = row.querySelector('[data-item-text]');
+      if (input) input.value = text + ' (Proposed)';
+      items.appendChild(row);
+      var empty = sec.querySelector('[data-empty]');
+      if (empty) empty.hidden = true;
+      box.remove();
+      refreshIcons();
+      if (input) autoGrow(input);
+      setDirty(true);
+      toast('Added as Proposed. Only the client can confirm it.', 'success');
+    };
+
+    clickActions['dismiss-suggestion'] = async function (el) {
+      var box = el.closest('[data-suggestion-box]');
+      var pointId = el.dataset.pointId;
+      var proposalId = el.dataset.proposalId;
+      if (!pointId || !proposalId) { if (box) box.remove(); return; }
+      el.disabled = true;
+      try {
+        await api(base + '/points/' + pointId + '/propose/', { action: 'remove', proposal_id: Number(proposalId) });
+        if (box) box.remove();
+        toast('Suggestion dismissed', 'success');
+      } catch (err) {
+        toast(err.message || 'Could not dismiss suggestion.', 'error');
+        el.disabled = false;
+      }
+    };
+
     clickActions['remove-item'] = function (el) {
       var row = el.closest('[data-item]');
       var sec = el.closest('.editor-section');
@@ -1003,6 +1087,18 @@
         }
         refreshIcons();
         initTextareas();
+    window.addEventListener('resize', initTextareas);
+    window.addEventListener('load', initTextareas);
+
+    var reqDetails = document.getElementById('client-request-details');
+    if (reqDetails) {
+      var reqSummary = reqDetails.querySelector('summary');
+      var syncReqExpanded = function () {
+        if (reqSummary) reqSummary.setAttribute('aria-expanded', reqDetails.open ? 'true' : 'false');
+      };
+      reqDetails.addEventListener('toggle', syncReqExpanded);
+      syncReqExpanded();
+    }
         setDirty(false);
         toast(result.message || 'Section updated from the review', 'success');
       } catch (err) {
@@ -1017,6 +1113,18 @@
     });
 
     initTextareas();
+    window.addEventListener('resize', initTextareas);
+    window.addEventListener('load', initTextareas);
+
+    var reqDetails = document.getElementById('client-request-details');
+    if (reqDetails) {
+      var reqSummary = reqDetails.querySelector('summary');
+      var syncReqExpanded = function () {
+        if (reqSummary) reqSummary.setAttribute('aria-expanded', reqDetails.open ? 'true' : 'false');
+      };
+      reqDetails.addEventListener('toggle', syncReqExpanded);
+      syncReqExpanded();
+    }
   }
 
   // ---------- Clarify page ----------
@@ -1046,11 +1154,11 @@
       var mode = modeInputs.find(function (input) { return input.checked; });
       if (!text && !choice) {
         event.preventDefault();
-        toast('Choose a card or type your own answer.', 'error');
+        toast('Choose a card, pick Not sure, or type your own answer.', 'error');
         if (answerArea) answerArea.focus();
         return;
       }
-      if (!mode) {
+      if ((!choice || choice.value !== 'not_sure') && !mode) {
         event.preventDefault();
         toast('Tell us who gave this answer: the client or your suggestion.', 'error');
         if (modeInputs[0]) modeInputs[0].focus();
@@ -1365,19 +1473,49 @@
       }
     };
 
-    clickActions['delete-brief'] = async function (el) {
-      if (el.dataset.confirm && !window.confirm(el.dataset.confirm)) return;
-      el.disabled = true;
-      try {
-        var payload = await api('/briefs/' + el.dataset.briefId + '/delete/', {});
-        flash('Deleted');
-        if (payload.redirect) { window.location.href = payload.redirect; return; }
-        el.disabled = false;
-      } catch (err) {
-        toast(err.message || 'Could not delete the brief.', 'error');
-        el.disabled = false;
-      }
+    var deleteDialog = document.getElementById('delete-dialog');
+    var deleteForm = deleteDialog ? deleteDialog.querySelector('form') : null;
+    var deleteNameEl = document.getElementById('delete-brief-name');
+    var deleteCancelBtn = document.getElementById('delete-cancel-btn');
+    var deleteTarget = null;
+
+    clickActions['delete-dialog-close'] = function () {
+      if (!deleteDialog) return;
+      if (typeof deleteDialog.close === 'function') { deleteDialog.close(); } else { deleteDialog.removeAttribute('open'); }
+      deleteTarget = null;
     };
+
+    clickActions['delete-brief'] = function (el) {
+      deleteTarget = { id: el.dataset.briefId, btn: el };
+      if (!deleteDialog) return;
+      if (deleteNameEl) deleteNameEl.textContent = el.dataset.title || 'this brief';
+      if (typeof deleteDialog.showModal === 'function') {
+        deleteDialog.showModal();
+      } else {
+        deleteDialog.setAttribute('open', '');
+      }
+      if (deleteCancelBtn) deleteCancelBtn.focus();
+    };
+
+    if (deleteForm) {
+      deleteForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!deleteTarget) return;
+        var confirmBtn = document.getElementById('delete-confirm-btn');
+        if (confirmBtn) confirmBtn.disabled = true;
+        try {
+          var payload = await api('/briefs/' + deleteTarget.id + '/delete/', {});
+          clickActions['delete-dialog-close']();
+          flash('Deleted');
+          if (payload.redirect) { window.location.href = payload.redirect; return; }
+        } catch (err) {
+          clickActions['delete-dialog-close']();
+          toast(err.message || 'Could not delete the brief.', 'error');
+        } finally {
+          if (confirmBtn) confirmBtn.disabled = false;
+        }
+      });
+    }
   }
 
   // ---------- Dashboard hero ----------
@@ -1630,6 +1768,36 @@
     }
   }
 
+  // ---------- Modern style animated previews ----------
+  function initModernPreviews() {
+    var minPreviews = $all('[data-modern-preview="minimalist"]');
+    if (minPreviews.length) {
+      if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
+        minPreviews.forEach(function (el) { el.classList.add('is-inview'); });
+      } else {
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-inview');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.2 });
+        minPreviews.forEach(function (el) { observer.observe(el); });
+      }
+    }
+
+    clickActions['mod-cart-bounce'] = function (el, event) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
+      el.classList.remove('is-bouncing');
+      void el.offsetWidth;
+      el.classList.add('is-bouncing');
+      var preview = el.closest('[data-modern-preview="bold"]');
+      var badge = preview ? preview.querySelector('[data-cart-count]') : null;
+      if (badge) badge.textContent = String((Number(badge.textContent) || 0) + 1);
+    };
+  }
+
   // ---------- Scroll reveal ----------
   function initScrollReveal() {
     if (!('IntersectionObserver' in window) || prefersReducedMotion()) return;
@@ -1687,7 +1855,7 @@
     var page = document.body.dataset.page;
     if (page === 'review') initReview();
     if (page === 'editor') initEditor();
-    if (page === 'clarify') { initClarify(); initSuggestionCollages(); }
+    if (page === 'clarify') { initClarify(); initModernPreviews(); initSuggestionCollages(); }
     if (page === 'new-brief') initNewBrief();
     if (page === 'my-briefs') initMyBriefs();
     if (page === 'dashboard') initDashboardHero();

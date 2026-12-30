@@ -175,8 +175,24 @@ def clean_reply(reply, request_text: str, requested_type: str, user_title: str =
         priority = raw.priority if 1 <= raw.priority <= 6 else 3
         suggestion = ""
         if status != "confirmed":
-            # A suggestion for an open point. It never confirms the point or raises the score.
-            suggestion = " ".join((raw.suggestion or "").split())[:300]
+            # A suggestion must be a concrete value, never a question or request for links.
+            raw_sugg = " ".join((raw.suggestion or "").split())[:300]
+            sugg_lower = raw_sugg.lower()
+            is_ref = "reference" in category.lower() or "inspiration" in category.lower()
+            looks_like_question = (
+                raw_sugg.endswith("?")
+                or sugg_lower.startswith(("please ", "could you", "can you", "what ", "which ", "how ", "when ", "provide ", "share ", "send "))
+            )
+            if is_ref:
+                if not question or question.startswith("Could you confirm the details for"):
+                    question = "Please share websites you like"
+                suggestion = ""
+            elif looks_like_question:
+                if not question or question.startswith("Could you confirm the details for"):
+                    question = raw_sugg
+                suggestion = ""
+            else:
+                suggestion = raw_sugg
         points.append(
             {
                 "category": category,

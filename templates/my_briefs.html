@@ -42,7 +42,7 @@
         <a class="btn btn-soft btn-xs" href="{% url 'briefs:review' row.id %}">Open</a>
         <button class="btn btn-soft btn-xs" type="button" data-action="rename-brief" data-brief-id="{{ row.id }}" data-title="{{ row.title }}"><i data-lucide="pencil"></i> Rename</button>
         <button class="btn btn-soft btn-xs" type="button" data-action="duplicate-brief" data-brief-id="{{ row.id }}"><i data-lucide="copy-plus"></i> Duplicate</button>
-        <button class="btn btn-danger-soft btn-xs" type="button" data-action="delete-brief" data-brief-id="{{ row.id }}" data-confirm="Delete &quot;{{ row.title }}&quot;? This removes its points, answers and history."><i data-lucide="trash-2"></i> Delete</button>
+        <button class="btn btn-danger-soft btn-xs" type="button" data-action="delete-brief" data-brief-id="{{ row.id }}" data-title="{{ row.title }}"><i data-lucide="trash-2"></i> Delete</button>
       </div>
     </div>
     {% endfor %}
@@ -71,6 +71,17 @@
     <div class="row-actions">
       <button class="btn btn-soft btn-sm" type="button" data-action="dialog-close">Cancel</button>
       <button class="btn btn-primary btn-sm" type="submit">Save name</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="br-dialog" id="delete-dialog" aria-labelledby="delete-title">
+  <form method="dialog" novalidate>
+    <h2 id="delete-title">Delete brief?</h2>
+    <p class="muted" style="font-size: 14px;">Delete <strong id="delete-brief-name">this brief</strong>? This removes its points, answers and history permanently.</p>
+    <div class="row-actions">
+      <button class="btn btn-soft btn-sm" type="button" id="delete-cancel-btn" data-action="delete-dialog-close" autofocus>Cancel</button>
+      <button class="btn btn-danger-soft btn-sm" type="submit" id="delete-confirm-btn">Delete brief</button>
     </div>
   </form>
 </dialog>
