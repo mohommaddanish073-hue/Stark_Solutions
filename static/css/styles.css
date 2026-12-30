@@ -831,8 +831,119 @@ section[id] { scroll-margin-top: 84px; }
 .hero-card-art { width: 210px; flex: none; position: relative; z-index: 3; }
 .hero-card-art svg { display: block; width: 100%; height: auto; }
 .hero-snow { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; pointer-events: none; }
-.hero-santa { position: absolute; left: 50%; bottom: 0; width: 96px; height: 112px; z-index: 1; pointer-events: none; transform: translateX(-50%); }
+.hero-santa {
+  position: absolute; left: 50%; bottom: 0; width: 96px; height: 112px; z-index: 1;
+  pointer-events: none; transform: translateX(-50%);
+  transform-origin: center bottom;
+  animation: santa-climb-in 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+  will-change: transform;
+}
 .hero-santa svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.hero-santa .santa-arm-left {
+  transform-box: view-box;
+  transform-origin: 29px 70px;
+  animation: santa-arm-left-climb 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+}
+.hero-santa .santa-arm-right {
+  transform-box: view-box;
+  transform-origin: 67px 70px;
+  animation: santa-arm-right-climb 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+}
+.hero-santa .santa-leg-left {
+  transform-box: view-box;
+  transform-origin: 36px 96px;
+  animation: santa-leg-left-climb 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+}
+.hero-santa .santa-leg-right {
+  transform-box: view-box;
+  transform-origin: 60px 96px;
+  animation: santa-leg-right-climb 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+}
+.hero-santa .santa-head {
+  transform-box: view-box;
+  transform-origin: 48px 60px;
+  animation: santa-head-climb 2.8s cubic-bezier(.33, 0, .2, 1) .15s both;
+}
+
+/* Natural ledge-grab muscle-up: hands grip first, anticipation dip, heavy pull with slight asymmetry, push-up, soft sit */
+@keyframes santa-climb-in {
+  0%   { transform: translate(-50%, 108px) rotate(0deg)   scale(0.98, 1.02); }
+  14%  { transform: translate(-50%, 74px)  rotate(-3deg)  scale(0.97, 1.03); }
+  26%  { transform: translate(-50%, 66px)  rotate(2.5deg) scale(0.98, 1.02); }
+  36%  { transform: translate(-50%, 71px)  rotate(0deg)   scale(1.03, 0.96); }
+  50%  { transform: translate(-50%, 42px)  rotate(-4deg)  scale(0.97, 1.04); }
+  62%  { transform: translate(-50%, 24px)  rotate(3deg)   scale(0.99, 1.01); }
+  72%  { transform: translate(-50%, 20px)  rotate(-1deg)  scale(1.03, 0.96); }
+  83%  { transform: translate(-50%, -6px)  rotate(0.8deg) scale(0.97, 1.04); }
+  92%  { transform: translate(-50%, 3px)   rotate(-0.5deg) scale(1.04, 0.96); }
+  100% { transform: translate(-50%, 0)     rotate(0deg)   scale(1, 1); }
+}
+
+/* Left arm: stretched straight UP gripping ledge -> pulls downward & outward as body rises past hand */
+@keyframes santa-arm-left-climb {
+  0%   { transform: rotate(135deg); }
+  14%  { transform: rotate(142deg); }
+  26%  { transform: rotate(136deg); }
+  36%  { transform: rotate(144deg); }
+  50%  { transform: rotate(102deg); }
+  62%  { transform: rotate(62deg); }
+  72%  { transform: rotate(36deg); }
+  83%  { transform: rotate(12deg); }
+  92%  { transform: rotate(-4deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Right arm: reaches up right after left, then drives up slightly staggered for human feel */
+@keyframes santa-arm-right-climb {
+  0%   { transform: rotate(-88deg); }
+  14%  { transform: rotate(-118deg); }
+  26%  { transform: rotate(-140deg); }
+  36%  { transform: rotate(-146deg); }
+  50%  { transform: rotate(-112deg); }
+  62%  { transform: rotate(-56deg); }
+  72%  { transform: rotate(-34deg); }
+  83%  { transform: rotate(-10deg); }
+  92%  { transform: rotate(4deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Legs dangle under weight, bend to kick off, then tuck forward as Santa sits */
+@keyframes santa-leg-left-climb {
+  0%   { transform: rotate(4deg); }
+  26%  { transform: rotate(8deg); }
+  36%  { transform: rotate(12deg); }
+  50%  { transform: rotate(-10deg); }
+  62%  { transform: rotate(9deg); }
+  72%  { transform: rotate(14deg); }
+  83%  { transform: rotate(-11deg); }
+  92%  { transform: rotate(2.5deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes santa-leg-right-climb {
+  0%   { transform: rotate(-4deg); }
+  26%  { transform: rotate(-7deg); }
+  36%  { transform: rotate(-11deg); }
+  50%  { transform: rotate(10deg); }
+  62%  { transform: rotate(-9deg); }
+  72%  { transform: rotate(-13deg); }
+  83%  { transform: rotate(11deg); }
+  92%  { transform: rotate(-2.5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Head looks up toward the ledge while grabbing, tucks slightly during strain, levels out on sit */
+@keyframes santa-head-climb {
+  0%   { transform: translateY(-2px) rotate(-3deg); }
+  14%  { transform: translateY(-2px) rotate(-5deg); }
+  26%  { transform: translateY(-2px) rotate(4deg); }
+  36%  { transform: translateY(1px)  rotate(0deg); }
+  50%  { transform: translateY(2px)  rotate(3.5deg); }
+  62%  { transform: translateY(2px)  rotate(-3deg); }
+  72%  { transform: translateY(1.5px) rotate(1deg); }
+  83%  { transform: translateY(-2px) rotate(0deg); }
+  92%  { transform: translateY(2px)  rotate(-0.5deg); }
+  100% { transform: translateY(0)    rotate(0deg); }
+}
 .hero-card-art .hca-float { transform-box: fill-box; transform-origin: center; animation: ha-float 6s ease-in-out infinite; }
 .hero-card-art .hca-line { transform-box: fill-box; transform-origin: left center; animation: ha-line 7s ease-in-out infinite; }
 .hero-card-art .hca-line-2 { animation-delay: -.9s; }
