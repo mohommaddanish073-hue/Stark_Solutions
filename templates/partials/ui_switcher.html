@@ -1,0 +1,12 @@
+<form method="post" action="{% url 'briefs:set_ui_theme' %}" class="ui-switcher-form{% if compact %} is-compact{% endif %}" aria-label="Switch website UI">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <input type="hidden" name="theme" value="{% if ui_theme == 'editorial' %}classic{% else %}editorial{% endif %}">
+  <button type="submit" class="ui-switcher-btn{% if ui_theme == 'editorial' %} is-editorial{% endif %}" title="{% if ui_theme == 'editorial' %}Switch to Warm Sunset UI{% else %}Switch to Editorial UI{% endif %}">
+    <span class="ui-sw-track" aria-hidden="true">
+      <span class="ui-sw-thumb"></span>
+    </span>
+    <span class="ui-sw-label">{% if ui_theme == 'editorial' %}Editorial UI{% else %}Warm UI{% endif %}</span>
+    <i data-lucide="repeat-2" class="ui-sw-icon" aria-hidden="true"></i>
+  </button>
+</form>

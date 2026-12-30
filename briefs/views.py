@@ -1381,3 +1381,20 @@ def ui_template_file(request, brief_id, template_id):
     response["Content-Disposition"] = f'inline; filename="{os.path.basename(item.file.name)}"'
     response["Cache-Control"] = "private, max-age=3600"
     return response
+
+
+# --- Dual UI Theme Switcher --------------------------------------------------
+@require_POST
+def set_ui_theme(request):
+    """Toggle between Classic (Warm Sunset) and Editorial (Obsidian/Copper) UI."""
+    current = request.session.get("briefready_ui", "classic")
+    requested = (request.POST.get("theme") or "").strip().lower()
+    if requested not in ("classic", "editorial"):
+        requested = "editorial" if current == "classic" else "classic"
+    request.session["briefready_ui"] = requested
+    if "application/json" in (request.META.get("HTTP_ACCEPT") or ""):
+        return JsonResponse({"ok": True, "theme": requested})
+    next_url = (request.POST.get("next") or request.META.get("HTTP_REFERER") or "").strip()
+    if next_url.startswith("/") and not next_url.startswith("//"):
+        return redirect(next_url)
+    return redirect("briefs:landing")

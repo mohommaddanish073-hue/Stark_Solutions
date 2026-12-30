@@ -3,7 +3,38 @@
 {% block body_class %}app-body{% endblock %}
 {% block body %}
 {% url 'briefs:dashboard' as dashboard_url %}
-<div class="app-frame">
+<div class="{% if ui_theme == 'editorial' %}ed-shell{% else %}app-frame{% endif %}">
+  {% if ui_theme == 'editorial' %}
+  <header class="ed-header">
+    <div class="ed-metallic-bar" aria-hidden="true"></div>
+    <div class="ed-header-inner">
+      {% include 'partials/editorial_logo.html' with logo_href=dashboard_url %}
+      <nav class="ed-nav" id="ed-nav" aria-label="Main navigation">
+        <a class="ed-nav-link{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}" href="{% url 'briefs:dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>
+          <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
+        </a>
+        <a class="ed-nav-link{% if request.resolver_match.url_name == 'new_brief' %} active{% endif %}" href="{% url 'briefs:new_brief' %}"{% if request.resolver_match.url_name == 'new_brief' %} aria-current="page"{% endif %}>
+          <i data-lucide="file-plus-2"></i><span>New Brief</span>
+        </a>
+        <a class="ed-nav-link{% if request.resolver_match.url_name == 'my_briefs' %} active{% endif %}" href="{% url 'briefs:my_briefs' %}"{% if request.resolver_match.url_name == 'my_briefs' %} aria-current="page"{% endif %}>
+          <i data-lucide="files"></i><span>My Briefs</span>
+        </a>
+        <a class="ed-nav-link{% if request.resolver_match.url_name == 'help' %} active{% endif %}" href="{% url 'briefs:help' %}"{% if request.resolver_match.url_name == 'help' %} aria-current="page"{% endif %}>
+          <i data-lucide="circle-help"></i><span>Help</span>
+        </a>
+      </nav>
+      <div class="ed-header-actions">
+        {% include 'partials/ui_switcher.html' %}
+        <button class="ed-dark-btn" type="button" data-action="toggle-ed-dark" aria-label="Toggle dark mode" title="Toggle light/dark mode">
+          <i data-lucide="moon" data-ed-theme-icon></i>
+        </button>
+        <button class="icon-btn ed-menu-btn" type="button" data-action="toggle-ed-nav" aria-label="Toggle navigation" aria-controls="ed-nav" aria-expanded="false">
+          <i data-lucide="menu"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+  {% else %}
   <aside class="sidebar" id="sidebar" aria-label="Main navigation">
     <div class="sidebar-top">
       {% include 'partials/logo.html' with logo_href=dashboard_url %}
@@ -12,9 +43,6 @@
       </button>
     </div>
     <nav class="side-nav" aria-label="Sections">
-      <a class="nav-item" href="/">
-        <i data-lucide="home"></i><span>Home page</span>
-      </a>
       <a class="nav-item{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}" href="{% url 'briefs:dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>
         <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
       </a>
@@ -29,28 +57,61 @@
       </a>
     </nav>
     <div class="sidebar-foot">
+      <form method="post" action="{% url 'briefs:set_ui_theme' %}" class="ui-switcher-form is-sidebar" aria-label="Switch website UI">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="theme" value="editorial">
+        <button type="submit" class="ui-switcher-btn" title="Switch to Editorial UI">
+          <span class="ui-sw-track" aria-hidden="true"><span class="ui-sw-thumb"></span></span>
+          <span class="ui-sw-label">Switch to Editorial UI</span>
+          <i data-lucide="repeat-2" class="ui-sw-icon" aria-hidden="true"></i>
+        </button>
+      </form>
       <div class="sidebar-note">
         <i data-lucide="shield-check"></i>
         <div><strong>Private to this browser</strong>No login needed. Briefs stay in this browser.</div>
       </div>
     </div>
     <svg class="sidebar-corner" viewBox="0 0 260 120" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <path d="M0 120 C40 62 104 20 208 0 L260 0 L260 44 C164 44 92 82 62 120 Z" fill="#2B1D14"/>
-      <path d="M0 120 C28 82 78 42 148 24 C100 44 54 82 28 120 Z" fill="#F97316"/>
-      <path d="M62 120 C98 84 156 54 260 44 L260 120 Z" fill="#FDBA8C" opacity=".28"/>
+      <defs>
+        <linearGradient id="sc-orbit-grad" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stop-color="#DC2626"/>
+          <stop offset="55%" stop-color="#EF4444"/>
+          <stop offset="100%" stop-color="#FF6B4A"/>
+        </linearGradient>
+      </defs>
+      <path class="sc-dark" d="M0 120 C40 62 104 20 208 0 L260 0 L260 44 C164 44 92 82 62 120 Z" fill="#2B1D14"/>
+      <path class="sc-orbit-glow" pathLength="100" d="M0 120 C40 62 104 20 208 0 L260 0 L260 44 C164 44 92 82 62 120 Z" fill="none" stroke="#EF4444" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="20 80"/>
+      <path class="sc-orbit" pathLength="100" d="M0 120 C40 62 104 20 208 0 L260 0 L260 44 C164 44 92 82 62 120 Z" fill="none" stroke="url(#sc-orbit-grad)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="20 80"/>
+      <path class="sc-accent" d="M0 120 C28 82 78 42 148 24 C100 44 54 82 28 120 Z" fill="#F97316"/>
+      <path class="sc-peach" d="M62 120 C98 84 156 54 260 44 L260 120 Z" fill="#FDBA8C" opacity=".28"/>
     </svg>
   </aside>
   <div class="drawer-backdrop" data-drawer-close></div>
-  <div class="app-shell">
+  {% endif %}
+  <div class="{% if ui_theme == 'editorial' %}ed-shell-body{% else %}app-shell{% endif %}">
+    {% if ui_theme != 'editorial' %}
     <header class="app-topbar">
       <button class="icon-btn" type="button" data-drawer-open aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
         <i data-lucide="menu"></i>
       </button>
       {% include 'partials/logo.html' with logo_href=dashboard_url %}
+      <div style="margin-left:auto;">
+        {% include 'partials/ui_switcher.html' with compact=True %}
+      </div>
     </header>
-    <main class="app-main" id="main" tabindex="-1">
+    {% endif %}
+    <main class="{% if ui_theme == 'editorial' %}ed-main{% else %}app-main{% endif %}" id="main" tabindex="-1">
       {% block app_content %}{% endblock %}
     </main>
+    {% if ui_theme == 'editorial' %}
+    <footer class="ed-footer">
+      <div class="ed-footer-inner">
+        <span><strong class="ed-footer-brand">BriefReady</strong> &middot; Stark_Solutions</span>
+        <span class="ed-footer-meta">Private to this browser &middot; Evidence-backed briefs</span>
+      </div>
+    </footer>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

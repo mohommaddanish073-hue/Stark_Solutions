@@ -6,6 +6,7 @@ app_name = "briefs"
 
 urlpatterns = [
     path("healthz/", views.healthz, name="healthz"),
+    path("ui-theme/", views.set_ui_theme, name="set_ui_theme"),
     path("", views.landing, name="landing"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("help/", views.help_page, name="help"),

@@ -232,6 +232,27 @@
     el.setAttribute('aria-expanded', open ? 'true' : 'false');
   };
 
+  clickActions['toggle-ed-nav'] = function (el) {
+    var nav = document.getElementById('ed-nav');
+    if (!nav) return;
+    var open = nav.classList.toggle('is-open');
+    el.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+
+  function syncEdDarkIcons() {
+    var isDark = document.documentElement.classList.contains('ed-dark');
+    $all('[data-ed-theme-icon]').forEach(function (icon) {
+      icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+    });
+    refreshIcons();
+  }
+
+  clickActions['toggle-ed-dark'] = function () {
+    var isDark = document.documentElement.classList.toggle('ed-dark');
+    try { localStorage.setItem('briefready_ed_dark', isDark ? '1' : '0'); } catch (e) {}
+    syncEdDarkIcons();
+  };
+
   // ---------- Drawer ----------
   function initDrawer() {
     var sidebar = document.getElementById('sidebar');
@@ -1850,6 +1871,7 @@
   // ---------- Boot ----------
   document.addEventListener('DOMContentLoaded', function () {
     refreshIcons();
+    syncEdDarkIcons();
     initDrawer();
     initHeaderScroll();
     var page = document.body.dataset.page;

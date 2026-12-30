@@ -4,8 +4,13 @@
 {% block page_id %}landing{% endblock %}
 {% block body %}
 <header class="public-header">
+  {% if ui_theme == 'editorial' %}<div class="ed-metallic-bar" aria-hidden="true"></div>{% endif %}
   <div class="container-xl inner">
-    {% include 'partials/logo.html' with logo_href='/' %}
+    {% if ui_theme == 'editorial' %}
+      {% include 'partials/editorial_logo.html' with logo_href='/' %}
+    {% else %}
+      {% include 'partials/logo.html' with logo_href='/' %}
+    {% endif %}
     <nav class="public-nav" id="public-nav" aria-label="Main">
       <a href="#features">Features</a>
       <a href="#about">About</a>
@@ -14,6 +19,12 @@
       <a class="d-sm-none" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
     </nav>
     <div class="public-actions">
+      {% include 'partials/ui_switcher.html' %}
+      {% if ui_theme == 'editorial' %}
+      <button class="ed-dark-btn" type="button" data-action="toggle-ed-dark" aria-label="Toggle dark mode" title="Toggle light/dark mode">
+        <i data-lucide="moon" data-ed-theme-icon></i>
+      </button>
+      {% endif %}
       <a class="btn btn-soft btn-sm" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
       <a class="btn btn-primary btn-sm" href="{% url 'briefs:new_brief' %}">New Brief</a>
       <button class="icon-btn public-menu-btn" type="button" data-action="toggle-public-nav" aria-label="Toggle navigation" aria-controls="public-nav" aria-expanded="false">
