@@ -9,10 +9,17 @@
           {% if r.key == 'confirmed' %}<i data-lucide="check"></i>{% elif r.key == 'missing' %}<i data-lucide="x"></i>{% elif r.key == 'na' %}<i data-lucide="minus"></i>{% else %}<i data-lucide="alert-circle"></i>{% endif %}
         </span>
         <span class="point-name">{{ r.name }}</span>
-        {% if r.pending %}
-          <span class="badge-soft point-suggestion-note">Suggestion available</span>
+        {% if r.status == 'missing' %}
+          {% if r.pending %}
+            <span class="badge-soft point-suggestion-note">Suggestion available</span>
+          {% endif %}
+          <span class="status-chip status-chip-missing point-status">Missing</span>
+        {% else %}
+          {% if r.pending %}
+            <span class="badge-soft point-suggestion-note">Suggestion available</span>
+          {% endif %}
+          <span class="status-chip status-chip-{{ r.key }} point-status">{{ r.label }}</span>
         {% endif %}
-        <span class="status-chip status-chip-{{ r.key }} point-status">{{ r.label }}</span>
         <i class="chevron" data-lucide="chevron-down"></i>
       </button>
       {% if r.is_open %}
@@ -27,7 +34,7 @@
         </div>
         <div>
           <span class="detail-label">Status</span>
-          <p><span class="status-chip status-chip-{{ r.key }}">{{ r.label }}</span></p>
+          <p>{% if r.status == 'missing' %}<span class="status-chip status-chip-missing">Missing</span>{% else %}<span class="status-chip status-chip-{{ r.key }}">{{ r.label }}</span>{% endif %}</p>
         </div>
         {% if r.reason %}
         <div class="detail-wide">

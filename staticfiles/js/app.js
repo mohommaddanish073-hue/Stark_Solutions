@@ -393,10 +393,18 @@
         }
         var exportBtn = document.querySelector('[data-export-pdf-btn]');
         if (exportBtn) {
-          var ready = payload.score_percent === 100;
+          var remaining = (typeof payload.remaining_open !== 'undefined')
+            ? Number(payload.remaining_open)
+            : (payload.score_percent === 100 ? 0 : 1);
+          var ready = remaining <= 0;
+          var labelText = ready
+            ? 'Export PDF'
+            : ('Answer ' + remaining + ' more ' + (remaining === 1 ? 'item' : 'items') + ' to export');
           exportBtn.hidden = false;
           exportBtn.disabled = !ready;
-          exportBtn.title = ready ? 'Export PDF' : 'Confirm all points (100%) to export PDF';
+          exportBtn.title = labelText;
+          var labelNode = exportBtn.querySelector('[data-export-pdf-label]');
+          if (labelNode) labelNode.textContent = labelText;
         }
       }
       refreshIcons();
@@ -1179,7 +1187,7 @@
         if (answerArea) answerArea.focus();
         return;
       }
-      if ((!choice || choice.value !== 'not_sure') && !mode) {
+      if ((!choice || (choice.value !== 'not_sure' && choice.value !== 'not_decided')) && !mode) {
         event.preventDefault();
         toast('Tell us who gave this answer: the client or your suggestion.', 'error');
         if (modeInputs[0]) modeInputs[0].focus();

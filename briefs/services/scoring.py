@@ -40,10 +40,12 @@ def compute_score(points) -> dict:
         earned += weight
         counts[point.status] = counts.get(point.status, 0) + 1
 
+    remaining_open = counts["missing"] + counts["unclear"]
     result = {
         "earned": float(earned),
         "applicable": applicable,
         "counts": counts,
+        "remaining_open": remaining_open,
         "percent": None,
         "band": "Not rated",
         "score": None,

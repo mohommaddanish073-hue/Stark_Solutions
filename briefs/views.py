@@ -260,7 +260,16 @@ def _point_row(point) -> dict:
     }
 
 
+NOT_DECIDED_VALUE = "Not decided yet / None"
+_NOT_DECIDED_CATEGORIES = {"budget", "deadline", "references", "reference"}
+
+
+def _allows_not_decided(category: str) -> bool:
+    return (category or "").strip().lower() in _NOT_DECIDED_CATEGORIES
+
+
 def _review_context(brief: models.Brief) -> dict:
+    analysis.ensure_core_items(brief)
     points = list(brief.points.prefetch_related("proposals", "changes", "questions"))
     score = scoring.compute_score(points)
     segments = analysis.highlight_segments(brief.original_request, points)
@@ -336,6 +345,7 @@ def _review_payload(request, brief: models.Brief, toast: str = "") -> JsonRespon
             "left_html": render_to_string("partials/review_left.html", context, request=request),
             "right_html": render_to_string("partials/review_right.html", context, request=request),
             "score_percent": context["score"]["percent"],
+            "remaining_open": context["score"]["remaining_open"],
             "toast": toast,
         }
     )
@@ -540,6 +550,12 @@ def answer_point(request, brief_id, point_id):
         choice = str(data.get("choice") or "").strip()
         own = str(data.get("answer_text") or "").strip()
         mode = str(data.get("mode") or "").strip()
+        if choice == "not_decided" and _allows_not_decided(point.category):
+            _apply_answer(brief, point, NOT_DECIDED_VALUE, models.Point.SOURCE_CLIENT)
+            _after_change(brief)
+            nxt = _next_open_point(brief, point)
+            base = reverse("briefs:clarify", args=[brief.id])
+            return redirect(f"{base}?point={nxt.id}" if nxt else base)
         if choice == "not_sure":
             old_status = point.effective_label
             with transaction.atomic():
@@ -1047,13 +1063,16 @@ def export_pdf(request, brief_id):
     data = _payload(request)
     if data is None:
         return _json_error("Bad request.")
+    analysis.ensure_core_items(brief)
     points = list(brief.points.prefetch_related("proposals"))
     score = scoring.compute_score(points)
-    if score["percent"] != 100:
+    remaining = score["remaining_open"]
+    if remaining > 0:
+        noun = "item" if remaining == 1 else "items"
         return _json_error(
-            "Export PDF is only available when the score reaches 100%.",
+            f"Answer {remaining} more {noun} to export",
             status=403,
-            code="score_not_complete",
+            code="checklist_incomplete",
         )
     try:
         pdf_bytes, filename = export.render_brief_pdf(
@@ -1072,6 +1091,7 @@ def export_pdf(request, brief_id):
 @ensure_csrf_cookie
 def clarify(request, brief_id):
     brief = _owned_brief(request, brief_id)
+    analysis.ensure_core_items(brief)
     points = list(brief.points.prefetch_related("proposals", "links"))
     open_points = questions.ordered_open_points(brief)
     message = None
@@ -1121,9 +1141,19 @@ def clarify(request, brief_id):
     vague_hits = rules.find_vague_words(
         " ".join(part for part in (current.quote, current.value, current.category) if part)
     )
-    if not vague_hits and current.status == models.Point.STATUS_UNCLEAR:
-        vague_hits = rules.find_vague_words(brief.original_request)
-    vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+    if (
+        not vague_hits
+        and current.status == models.Point.STATUS_UNCLEAR
+        and current.quote_verified
+        and (current.value or "").strip()
+        and (current.value or "").strip().lower() == (current.quote or "").strip().lower()
+        and current.category in rules.VAGUE_CATEGORIES
+    ):
+        vague_words = [current.value.strip().lower()]
+    else:
+        if not vague_hits and current.status == models.Point.STATUS_UNCLEAR:
+            vague_hits = rules.find_vague_words(brief.original_request)
+        vague_words = sorted({hit["word"].lower() for hit in vague_hits})
     question_text = questions.plain_question(brief, current)
     choice_bundle = clarify_choices.build_choices(brief, current, vague_words, question_text)
     if choice_bundle["has_choices"]:
@@ -1139,8 +1169,17 @@ def clarify(request, brief_id):
             current.choices = new_stored
             current.save(update_fields=["choices"])
         smart_choices = choice_bundle["choices"]
+        display_choices = smart_choices
+        show_collages = False
+    elif choice_bundle.get("hide_choices") and vague_words:
+        # AI unavailable or word unknown: do not invent options — show question, My own answer, Not sure.
+        smart_choices = []
+        display_choices = []
+        show_collages = False
     else:
         smart_choices = []
+        display_choices = choices
+        show_collages = bool(vague_words and choices)
     context = {
         "brief": brief,
         "summary": False,
@@ -1152,7 +1191,7 @@ def clarify(request, brief_id):
         "smart_budget": choice_bundle["budget"],
         "is_modern_style": False,
         "show_template_upload": bool(vague_words),
-        "show_suggestion_collages": bool(vague_words and not smart_choices and choices),
+        "show_suggestion_collages": show_collages,
         "templates_for_point": list(current.ui_templates.all()),
         "point_label": current.effective_label,
         "open_points": [_point_row(point) for point in open_points],
@@ -1162,8 +1201,10 @@ def clarify(request, brief_id):
         "prev_point": open_points[index - 1] if index > 0 else None,
         "next_point": open_points[index + 1] if index < len(open_points) - 1 else None,
         "question_text": question_text,
-        "choices": smart_choices or choices,
+        "choices": display_choices,
         "links": links,
+        "allow_not_decided": _allows_not_decided(current.category),
+        "not_decided_value": NOT_DECIDED_VALUE,
         "draft": draft,
         "error_message": message,
         "max_links": settings.MAX_REFERENCE_LINKS,
@@ -1182,9 +1223,19 @@ def suggestion_image(request, brief_id, point_id, choice_index):
     vague_hits = rules.find_vague_words(
         " ".join(part for part in (point.quote, point.value, point.category) if part)
     )
-    if not vague_hits and point.status == models.Point.STATUS_UNCLEAR:
-        vague_hits = rules.find_vague_words(brief.original_request)
-    vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+    if (
+        not vague_hits
+        and point.status == models.Point.STATUS_UNCLEAR
+        and point.quote_verified
+        and (point.value or "").strip()
+        and (point.value or "").strip().lower() == (point.quote or "").strip().lower()
+        and point.category in rules.VAGUE_CATEGORIES
+    ):
+        vague_words = [point.value.strip().lower()]
+    else:
+        if not vague_hits and point.status == models.Point.STATUS_UNCLEAR:
+            vague_hits = rules.find_vague_words(brief.original_request)
+        vague_words = sorted({hit["word"].lower() for hit in vague_hits})
     cached = image_gen.find_cached_file(brief.id, point.id, choice_index) is not None
     try:
         _path, source = image_gen.generate_or_get_collage(brief, point, choice_index, choice, vague_words)
@@ -1235,6 +1286,7 @@ def _section_ctx(section: models.Section, suggestions: list[dict] | None = None)
 @ensure_csrf_cookie
 def editor(request, brief_id):
     brief = _owned_brief(request, brief_id)
+    analysis.ensure_core_items(brief)
     points = list(brief.points.prefetch_related("proposals"))
     suggestions_by_key: dict[str, list[dict]] = {}
     for pt in points:

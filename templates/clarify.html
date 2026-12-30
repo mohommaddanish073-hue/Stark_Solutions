@@ -197,6 +197,18 @@
       <textarea class="form-control" id="answer-text" name="answer_text" rows="3" maxlength="600" placeholder="Type the answer in your own words.">{{ draft.answer }}</textarea>
     </div>
 
+    {% if allow_not_decided %}
+    <div class="clarify-block">
+      <label class="choice-card not-sure-card">
+        <input type="radio" name="choice" value="not_decided"{% if draft.choice == 'not_decided' %} checked{% endif %}>
+        <span class="choice-body">
+          <span class="choice-label">{{ not_decided_value }}</span>
+          <span class="choice-desc">Counts as answered and prints &ldquo;{{ not_decided_value }}&rdquo; in the PDF.</span>
+        </span>
+      </label>
+    </div>
+    {% endif %}
+
     <div class="clarify-block">
       <label class="choice-card not-sure-card">
         <input type="radio" name="choice" value="not_sure"{% if draft.choice == 'not_sure' %} checked{% endif %}>

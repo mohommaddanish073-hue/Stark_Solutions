@@ -1376,3 +1376,127 @@ class GeminiClientTests(SimpleTestCase):
         ):
             with self.assertRaises(gemini.ModelUnavailableError):
                 gemini.request_analysis("I need a logo for my bakery.", "Logo", {})
+
+
+class VagueWordDetectionTests(TestCase):
+    def test_required_examples_fallback_only(self):
+        with override_settings(GEMINI_API_KEY=""):
+            calm_hits = rules.detect_vague("calm and silent website for yoga")
+            self.assertEqual([h["word"].lower() for h in calm_hits], ["calm", "silent"])
+            for h in calm_hits:
+                self.assertEqual("calm and silent website for yoga"[h["start"]:h["end"]], h["word"])
+                self.assertTrue(h["category"] in rules.VAGUE_CATEGORIES)
+                self.assertTrue(h["reason"])
+                self.assertTrue(h["question"])
+
+            fast_hits = rules.detect_vague("fast and clean parcel tracking site")
+            self.assertEqual([h["word"].lower() for h in fast_hits], ["fast", "clean"])
+            for h in fast_hits:
+                self.assertEqual("fast and clean parcel tracking site"[h["start"]:h["end"]], h["word"])
+
+            none_hits = rules.detect_vague("website with login and payment")
+            self.assertEqual(none_hits, [])
+
+    def test_whole_word_case_insensitive_and_no_substrings(self):
+        with override_settings(GEMINI_API_KEY=""):
+            hits = rules.detect_vague("CALM vibes, not calming or fastener or cleaning.")
+            self.assertEqual([h["word"] for h in hits], ["CALM"])
+            self.assertEqual(hits[0]["start"], 0)
+            self.assertEqual(hits[0]["end"], 4)
+
+    def test_ai_json_validates_discards_missing_words_and_computes_offsets(self):
+        from unittest.mock import MagicMock
+
+        fake_ai_json = json.dumps(
+            {
+                "items": [
+                    {
+                        "word": "breezy",
+                        "category": "Feel",
+                        "reason": "Breezy is subjective.",
+                        "question": "What do you mean by breezy?",
+                    },
+                    {
+                        "word": "inventedword",
+                        "category": "Quality",
+                        "reason": "Should be discarded.",
+                        "question": "Should never appear?",
+                    },
+                ]
+            }
+        )
+        fake_client = MagicMock()
+        fake_client.models.generate_content.return_value = _FakeResponse(fake_ai_json)
+        text = "A breezy and calm website for yoga"
+        with override_settings(GEMINI_API_KEY="test-key", BRIEFREADY_DEMO_MODE=False), patch(
+            "briefs.services.gemini._load_client", return_value=fake_client
+        ):
+            hits = rules.detect_vague(text)
+        words = [h["word"].lower() for h in hits]
+        self.assertEqual(words, ["breezy", "calm"])
+        self.assertNotIn("inventedword", words)
+        for h in hits:
+            self.assertEqual(text[h["start"]:h["end"]], h["word"])
+
+    def test_ai_error_falls_back_to_list_only(self):
+        from unittest.mock import MagicMock
+
+        fake_client = MagicMock()
+        fake_client.models.generate_content.side_effect = TimeoutError("timed out")
+        with override_settings(GEMINI_API_KEY="test-key", BRIEFREADY_DEMO_MODE=False), patch(
+            "briefs.services.gemini._load_client", return_value=fake_client
+        ):
+            hits = rules.detect_vague("calm and silent website for yoga")
+        self.assertEqual([h["word"].lower() for h in hits], ["calm", "silent"])
+
+    def test_saved_as_separate_unclear_items_highlighted_scored_and_pdf(self):
+        text = "calm and silent website for yoga"
+        with override_settings(GEMINI_API_KEY=""):
+            clean, _findings = analysis.run_analysis(text, "Website")
+        brief = analysis.save_new_brief("vague-owner", clean, text)
+        points = list(brief.points.all())
+        unclear_values = sorted(
+            p.value.lower() for p in points if p.status == "unclear"
+        )
+        self.assertIn("calm", unclear_values)
+        self.assertIn("silent", unclear_values)
+        # Ensure each is its own Point (not merged together)
+        self.assertEqual(unclear_values.count("calm"), 1)
+        self.assertEqual(unclear_values.count("silent"), 1)
+
+        segments = analysis.highlight_segments(text, points)
+        vague_marks = [s["text"].lower() for s in segments if s["kind"] == "vague"]
+        self.assertEqual(vague_marks, ["calm", "silent"])
+
+        score = scoring.compute_score(points)
+        self.assertIsNotNone(score["percent"])
+
+        entry = export.vague_words_entry(brief)
+        joined = " ".join(i["text"].lower() for i in entry["items"])
+        self.assertIn('"calm"', joined)
+        self.assertIn('"silent"', joined)
+        pdf_bytes, _name = export.render_brief_pdf(brief)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_rerun_does_not_duplicate_or_overwrite_client_answers(self):
+        text = "calm and silent website for yoga"
+        with override_settings(GEMINI_API_KEY=""):
+            clean1, _ = analysis.run_analysis(text, "Website")
+            brief = analysis.save_new_brief("vague-rerun", clean1, text)
+            calm_pt = brief.points.get(value__iexact="calm")
+            calm_pt.answer = "Soft sage greens and slow fades"
+            calm_pt.answer_source = models.Point.SOURCE_CLIENT
+            calm_pt.status = models.Point.STATUS_CONFIRMED
+            calm_pt.save()
+
+            clean2, _ = analysis.run_analysis(text, "Website")
+            analysis.replace_analysis(brief, clean2, text)
+
+        calm_pts = list(brief.points.filter(value__iexact="calm"))
+        silent_pts = list(brief.points.filter(value__iexact="silent"))
+        self.assertEqual(len(calm_pts), 1)
+        self.assertEqual(len(silent_pts), 1)
+        self.assertEqual(calm_pts[0].answer, "Soft sage greens and slow fades")
+        self.assertEqual(calm_pts[0].answer_source, models.Point.SOURCE_CLIENT)
+        self.assertEqual(calm_pts[0].status, models.Point.STATUS_CONFIRMED)
+        self.assertEqual(silent_pts[0].status, models.Point.STATUS_UNCLEAR)

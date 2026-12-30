@@ -105,19 +105,21 @@ def _suggestion_item_text(point) -> str:
 
 
 def clarified_items(brief: models.Brief) -> list[str]:
-    """What the user added by answering questions. Shown under the client request."""
+    """Only answers the client gave or explicitly accepted. Empty hides the box."""
     items = []
-    for point in brief.points.all().order_by("order", "id"):
+    for point in brief.points.prefetch_related("proposals").all().order_by("order", "id"):
         if (
             point.status == models.Point.STATUS_CONFIRMED
             and point.answer_source == models.Point.SOURCE_CLIENT
-            and point.answer
+            and (point.answer or "").strip()
         ):
             items.append(_item_text(point))
-        elif point.status in (models.Point.STATUS_UNCLEAR, models.Point.STATUS_MISSING):
-            text = _suggestion_item_text(point)
-            if text:
-                items.append(text)
+            continue
+        agreed = [p for p in point.proposals.all() if p.agreed and (p.text or "").strip()]
+        if agreed:
+            latest = agreed[-1].text.strip()
+            cat = (point.category or "").strip()
+            items.append(f"{cat}: {latest}" if cat else latest)
     return items
 
 

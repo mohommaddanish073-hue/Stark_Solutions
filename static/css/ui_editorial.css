@@ -400,6 +400,17 @@ html[data-ui="editorial"] .form-select:focus {
   box-shadow: 0 0 0 4px rgba(184, 93, 50, .14);
 }
 html[data-ui="editorial"] .point-detail { background: var(--ed-bg); }
+html[data-ui="editorial"].ed-dark .request-clarified {
+  background: #241D17;
+  border-color: #5E432C;
+}
+html[data-ui="editorial"].ed-dark .request-clarified-title {
+  color: #F3B375;
+}
+html[data-ui="editorial"].ed-dark .request-clarified-list,
+html[data-ui="editorial"].ed-dark .request-clarified-list li {
+  color: #F7F3EC;
+}
 html[data-ui="editorial"] .point-row { background: var(--ed-card); }
 html[data-ui="editorial"] .score-ring {
   background: conic-gradient(var(--ed-copper) calc(var(--pct) * 1%), var(--ed-secondary) 0);

@@ -13,7 +13,7 @@
   </nav>
   <div class="page-actions">
     <span class="save-state" data-save-state>All changes saved</span>
-    <button class="btn btn-soft btn-sm" type="button" data-action="export-pdf" data-export-pdf-btn{% if score.percent != 100 %} disabled title="Confirm all points (100%) to export PDF"{% endif %}><i data-lucide="file-down"></i> Export PDF</button>
+    <button class="btn btn-soft btn-sm" type="button" data-action="export-pdf" data-export-pdf-btn{% if score.remaining_open %} disabled title="Answer {{ score.remaining_open }} more item{{ score.remaining_open|pluralize }} to export"{% endif %}><i data-lucide="file-down"></i> <span data-export-pdf-label>{% if score.remaining_open %}Answer {{ score.remaining_open }} more item{{ score.remaining_open|pluralize }} to export{% else %}Export PDF{% endif %}</span></button>
     <a class="btn btn-primary btn-sm" href="{% url 'briefs:editor' brief.id %}"><i data-lucide="pen-line"></i> Open Editor</a>
   </div>
 </div>

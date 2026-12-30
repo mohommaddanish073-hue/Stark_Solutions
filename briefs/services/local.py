@@ -219,16 +219,60 @@ _DEFAULT_HELP = {
     ],
 }
 
-# Core categories added as Missing when the request does not cover them.
+# Core 8 categories added as Missing when the request does not cover them.
 REQUIRED_MISSING = [
     ("Objective", 1, "What is the main goal of this project?"),
+    ("Audience", 3, "Who will use this system or website?"),
+    ("Deliverables", 3, "What key features or deliverables should be included?"),
+    ("Budget", 2, "What budget range do you have in mind?"),
     ("Deadline", 2, "By what date do you need it finished?"),
-    ("Budget", 2, "What budget do you have in mind?"),
-    ("Audience", 3, "Who is this for?"),
-    ("Deliverables", 3, "What exactly do you need at the end?"),
     ("References", 4, "Do you have examples or links you like?"),
+    ("Revisions", 5, "How many revision rounds should be included?"),
     ("Definition of done", 5, "What must work before you call it finished?"),
 ]
+
+# Project-specific fallback questions (up to 5) when AI is unavailable.
+PROJECT_SPECIFIC_QUESTIONS = [
+    (
+        ("hospital", "clinic", "healthcare", "medical", "patient"),
+        [
+            ("User roles", 3, "Which user roles need access (for example doctors, nurses, admins, patients)?"),
+            ("Key modules", 3, "Which key modules are required (for example appointments, billing, records, pharmacy)?"),
+            ("Patient data privacy", 2, "What patient data privacy or compliance rules must be followed?"),
+            ("Expected number of users", 3, "How many staff and patients are expected to use the system?"),
+        ],
+    ),
+    (
+        ("e-commerce", "ecommerce", "online store", "shop", "marketplace"),
+        [
+            ("Payment methods", 3, "Which payment methods do you need (for example UPI, cards, cash on delivery)?"),
+            ("Shipping options", 3, "How will shipping, delivery zones or pickup be handled?"),
+            ("Inventory tracking", 4, "Do you need automatic stock and size/variant tracking?"),
+        ],
+    ),
+    (
+        ("booking", "appointment", "reservation", "salon", "hotel"),
+        [
+            ("Booking flow", 3, "What steps should a customer take to book a slot?"),
+            ("Cancellation policy", 4, "What are the rules for rescheduling or cancelling a booking?"),
+            ("Reminders", 4, "Should customers receive email or SMS reminders?"),
+        ],
+    ),
+]
+
+
+def project_specific_questions(text: str) -> list[tuple[str, int, str]]:
+    lower = (text or "").lower()
+    items = []
+    seen = set()
+    for keywords, rows in PROJECT_SPECIFIC_QUESTIONS:
+        if any(kw in lower for kw in keywords):
+            for cat, prio, q in rows:
+                ck = cat.lower()
+                if ck not in seen:
+                    seen.add(ck)
+                    items.append((cat, prio, q))
+    return items[:5]
 
 
 def explain_vague_words(text: str) -> list[dict]:
@@ -241,16 +285,28 @@ def explain_vague_words(text: str) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        help_text = VAGUE_HELP.get(key, _DEFAULT_HELP)
-        rows.append(
-            {
-                "word": word,
-                "category": help_text["category"],
-                "explanation": help_text["reason"],
-                "question": help_text["question"],
-                "suggestion": help_text["suggestion"],
-            }
-        )
+        if key in VAGUE_HELP:
+            help_text = VAGUE_HELP[key]
+            rows.append(
+                {
+                    "word": word,
+                    "category": help_text["category"],
+                    "explanation": help_text["reason"],
+                    "question": help_text["question"],
+                    "suggestion": help_text["suggestion"],
+                }
+            )
+        else:
+            fallback = rules._fallback_item(word, hit["start"], hit["end"])
+            rows.append(
+                {
+                    "word": word,
+                    "category": fallback["category"],
+                    "explanation": fallback["reason"],
+                    "question": fallback["question"],
+                    "suggestion": _DEFAULT_HELP["suggestion"],
+                }
+            )
     return rows
 
 
@@ -268,15 +324,16 @@ def analyze(request_text: str, requested_type: str) -> AnalysisReply:
     points = []
 
     for row in explain_vague_words(text):
-        help_text = VAGUE_HELP.get(row["word"].lower(), _DEFAULT_HELP)
+        key = row["word"].lower()
+        help_text = VAGUE_HELP.get(key, _DEFAULT_HELP)
         points.append(
             {
-                "category": help_text["category"],
+                "category": row["category"],
                 "value": row["word"],
                 "status": "unclear",
                 "source_quote": row["word"],
-                "reason": help_text["reason"],
-                "question": help_text["question"],
+                "reason": row["explanation"],
+                "question": row["question"],
                 "priority": help_text["priority"],
                 "choices": _choices(help_text),
             }
@@ -318,6 +375,7 @@ def analyze(request_text: str, requested_type: str) -> AnalysisReply:
     for category, priority, question in REQUIRED_MISSING:
         if category.lower() in present:
             continue
+        present.add(category.lower())
         points.append(
             {
                 "category": category,
@@ -325,6 +383,21 @@ def analyze(request_text: str, requested_type: str) -> AnalysisReply:
                 "status": "missing",
                 "source_quote": None,
                 "reason": "The request does not say this clearly.",
+                "question": question,
+                "priority": priority,
+            }
+        )
+    for category, priority, question in project_specific_questions(text):
+        if category.lower() in present:
+            continue
+        present.add(category.lower())
+        points.append(
+            {
+                "category": category,
+                "value": None,
+                "status": "missing",
+                "source_quote": None,
+                "reason": "Important project-specific detail not stated in the request.",
                 "question": question,
                 "priority": priority,
             }

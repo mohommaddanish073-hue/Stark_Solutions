@@ -506,11 +506,20 @@ def _is_vague_phrase(text: str) -> bool:
     return bool(tokens) and (len(vague_tokens) / len(tokens)) >= 0.5
 
 
+NOT_DECIDED_VALUE = "Not decided yet / None"
+
+
+def _is_not_decided(text: str) -> bool:
+    return (text or "").strip().lower() == NOT_DECIDED_VALUE.lower()
+
+
 def _is_meaningless_answer(text: str) -> bool:
     """Return True for blank, junk, keyboard-mash, non-answer, request-only, or purely vague replies."""
     raw = " ".join((text or "").split()).strip()
     if not raw:
         return True
+    if _is_not_decided(raw):
+        return False
     if _is_request_only_answer(raw):
         return True
     lower = raw.lower().strip(" .!?,;:-_")
@@ -709,7 +718,13 @@ def _classify_point(point, has_brief_links: bool = False) -> str:
         return "na"
     # References stay Missing until a real URL is entered (request-only options like 'Provide Links' don't count)
     if _is_reference_category(point.category):
-        if has_brief_links or _has_url(point.answer) or _has_url(point.quote) or _has_url(point.value):
+        if (
+            has_brief_links
+            or _has_url(point.answer)
+            or _has_url(point.quote)
+            or _has_url(point.value)
+            or (point.answer_source == models.Point.SOURCE_CLIENT and _is_not_decided(point.answer))
+        ):
             return "confirmed"
         return "missing"
     # Reject meaningless or request-only client answers
@@ -1248,11 +1263,49 @@ def _build_deliverables(story, sections_map, points, styles, extra_features: lis
     story.append(KeepTogether([heading, table]))
 
 
+def _collect_vague_rows(brief) -> list[dict]:
+    """Combine saved Unclear vague-word Points with fallback list matches (no AI call)."""
+    rows = []
+    seen = set()
+    for p in brief.points.all():
+        if (
+            p.status == models.Point.STATUS_UNCLEAR
+            and p.quote_verified
+            and (p.value or "").strip()
+            and (p.value or "").strip().lower() == (p.quote or "").strip().lower()
+            and (
+                (p.category or "").strip() in rules.VAGUE_CATEGORIES
+                or (p.category or "").strip().lower() == "visual style"
+            )
+        ):
+            key = p.value.strip().lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            q = next((qq.text for qq in p.questions.all() if qq.text), "")
+            rows.append(
+                {
+                    "word": p.value.strip(),
+                    "category": p.category,
+                    "explanation": p.reason or "This word does not give a measurable requirement.",
+                    "question": q or f'What specifically do you mean by "{p.value.strip()}"?',
+                    "suggestion": "Ask the client to describe it with measurable terms.",
+                }
+            )
+    for row in local.explain_vague_words(brief.original_request):
+        key = row["word"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(row)
+    return rows
+
+
 def vague_words_entry(brief) -> dict | None:
     """For a basic (rule-only) brief, explain each vague word and the question to ask."""
     if getattr(brief, "analysis_source", models.Brief.ANALYSIS_AI) != models.Brief.ANALYSIS_BASIC:
         return None
-    rows = local.explain_vague_words(brief.original_request)
+    rows = _collect_vague_rows(brief)
     if not rows:
         items = [
             {
@@ -1278,7 +1331,7 @@ def vague_words_entry(brief) -> dict | None:
 
 def _vague_words_block(brief, styles):
     """A short explanation of each vague word, only for a basic (rule-only) brief."""
-    rows = local.explain_vague_words(brief.original_request)
+    rows = _collect_vague_rows(brief)
     heading = Paragraph("Vague words explained", styles["h2"])
     if not rows:
         return KeepTogether(
