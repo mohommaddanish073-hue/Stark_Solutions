@@ -1187,7 +1187,7 @@
         if (answerArea) answerArea.focus();
         return;
       }
-      if ((!choice || (choice.value !== 'not_sure' && choice.value !== 'not_decided')) && !mode) {
+      if ((!choice || (choice.value !== 'not_sure' && choice.value !== 'not_decided' && choice.value !== 'no_references')) && !mode) {
         event.preventDefault();
         toast('Tell us who gave this answer: the client or your suggestion.', 'error');
         if (modeInputs[0]) modeInputs[0].focus();

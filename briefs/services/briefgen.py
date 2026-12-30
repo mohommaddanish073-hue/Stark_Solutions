@@ -73,6 +73,19 @@ def section_for(category: str) -> str:
     return "deliverables"
 
 
+def choice_title_and_desc(point) -> str:
+    """Return ONLY the chosen option title and its description (no 'Best if' / 'Trade-off')."""
+    answer = (point.answer or "").strip()
+    if point.answer_source != models.Point.SOURCE_CLIENT or not answer:
+        return answer
+    for item in point.choices or []:
+        label = (item.get("label") or "").strip()
+        if label and label.lower() == answer.lower():
+            description = (item.get("description") or "").strip()
+            return f"{label} \u2014 {description}" if description else label
+    return answer
+
+
 def _choice_detail(point) -> str:
     """Add the useful words from the picked option (description and effect)."""
     answer = (point.answer or "").strip()

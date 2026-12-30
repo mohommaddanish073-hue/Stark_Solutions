@@ -211,27 +211,139 @@ def extract_budget(brief) -> dict:
     return {"raw": "", "tier": "unknown"}
 
 
+# Categories that must NEVER receive visual style palettes (Minimalist / Bold / Elegant).
+_NON_LOOK_CATEGORIES = {
+    "budget", "cost", "pricing", "price", "fee",
+    "deadline", "timeline", "launch date", "due date", "delivery date", "schedule",
+    "references", "reference", "inspiration", "examples", "links",
+    "revisions", "revision", "revision rounds", "edits",
+    "definition of done", "acceptance criteria", "acceptance", "done when",
+    "audience", "target audience", "users", "customers",
+    "objective", "goal", "purpose",
+    "deliverables", "deliverables/features", "deliverable", "features", "pages", "scope",
+    "hosting", "domain", "content", "content owner", "file format", "specifications",
+    "user roles", "key modules", "patient data privacy", "expected number of users",
+    "payment methods", "shipping options", "inventory tracking",
+    "booking flow", "cancellation policy", "reminders",
+}
+
+_LOOK_CATEGORY_NAMES = {"look", "feel", "visual style", "style", "aesthetic", "design style", "theme"}
+
+_LOOK_WORDS = {
+    "clean", "modern", "sleek", "minimal", "minimalist", "bold", "elegant",
+    "classy", "trendy", "beautiful", "nice", "pretty", "creative", "futuristic",
+    "attractive", "stylish", "cool", "stunning", "aesthetic", "crisp", "neat",
+    "tidy", "polished", "refined", "warm", "cozy", "calm", "silent", "quiet",
+    "peaceful", "serene", "relaxing", "vibrant", "colorful", "colourful",
+    "playful", "luxury", "classic", "vintage", "retro", "edgy", "sharp",
+    "bright", "soft", "subtle", "fresh", "professional", "eye-catching",
+}
+
+
+_STYLE_PALETTE_LABELS = {
+    "minimalist", "bold", "elegant",
+    "minimalist white space", "structured grid layout", "modern bold typography",
+    "spacious and airy", "neat structured grid", "soft and calm",
+    "high-contrast blocks", "big type focus", "rich showcase",
+    "quiet editorial", "classic boutique", "tailored grid",
+    "clean and minimal", "bold and colourful", "bold and colorful",
+    "elegant and premium", "clean and professional", "modern and vibrant",
+    "academic and classic", "clean and minimalist", "professional and structured",
+    "minimalist and clean", "vintage and artisanal", "modern and bold",
+    "minimalist modern style", "vintage artisan aesthetic", "bold colorful branding",
+    "minimalist logo design", "vintage serif typography", "soft pastel color palette",
+    "modern minimalist", "vintage elegant", "rustic chic",
+}
+
+_STYLE_PALETTE_LABEL_RE = re.compile(
+    r"\b("
+    r"minimalist|vintage|editorial|aesthetic|pastel|artisan|artisanal|rustic\s+chic"
+    r"|serif\s+typography|bold\s+colou?rful|bold\s+and\s+vibrant|bold\s+and\s+colou?rful"
+    r"|modern\s+and\s+(?:bold|vibrant|clean|crisp|sleek)|clean\s+and\s+(?:minimal|minimalist|modern|professional)"
+    r"|classic\s+and\s+elegant|elegant\s+and\s+premium|minimal\s+(?:layout|look|design|style)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_STYLE_PALETTE_DESC_RE = re.compile(
+    r"\b(frosted\s+glass|fade\s+in\s+softly|slow\s+zoom|hover\s+lift|serif\s+typography|pastel\s+colou?r\s+palette)\b",
+    re.IGNORECASE,
+)
+
+
+def is_style_palette_choice(choice: dict) -> bool:
+    """Return True if a stored choice dict looks like a visual style palette option."""
+    if not isinstance(choice, dict):
+        return False
+    label = (choice.get("label") or "").strip().lower()
+    if label in _STYLE_PALETTE_LABELS:
+        return True
+    if _STYLE_PALETTE_LABEL_RE.search(label):
+        return True
+    desc = " ".join(str(choice.get(k) or "") for k in ("description", "effect", "see"))
+    return bool(_STYLE_PALETTE_DESC_RE.search(desc))
+
+
+def strip_leaked_style_choices(choices: list[dict]) -> list[dict]:
+    """For non-look points, drop leaked visual style palette trios completely."""
+    if not choices:
+        return []
+    if any(is_style_palette_choice(ch) for ch in choices):
+        return []
+    return list(choices)
+
+
+def _is_non_look_category(category: str) -> bool:
+    return (category or "").strip().lower() in _NON_LOOK_CATEGORIES
+
+
+def _is_actual_look_point(vague_words: list[str], category: str) -> bool:
+    cat_l = (category or "").strip().lower()
+    if cat_l in _NON_LOOK_CATEGORIES:
+        return False
+    if cat_l in _LOOK_CATEGORY_NAMES:
+        return True
+    return any((w or "").strip().lower() in _LOOK_WORDS for w in (vague_words or []))
+
+
 def detect_topic(vague_words: list[str], category: str, question_text: str) -> tuple[str | None, str]:
     """Return (topic, focus_word). Topic is one of:
     look, speed, ease, security, size, quality, time, cost — or None if unknown.
+    Never lets words inside question_text turn a non-look category into 'look'.
     """
     words = [w.strip().lower() for w in (vague_words or []) if w.strip()]
-    joined = " ".join([" ".join(words), category or "", question_text or ""]).lower()
-    primary_word = words[0] if words else (category or "").strip().lower()
+    cat_l = (category or "").strip().lower()
+    primary_word = words[0] if words else cat_l
 
     topic_map = [
-        ("cost", ("affordable", "cheap", "budget-friendly", "low cost", "inexpensive", "reasonable price", "cost", "pricing", "price")),
+        ("cost", ("affordable", "cheap", "budget-friendly", "low cost", "inexpensive", "reasonable price", "budget", "cost", "pricing", "price")),
         ("time", ("asap", "soon", "urgent", "rush", "quickly", "launch date", "timeline", "deadline", "delivery time")),
-        ("speed", ("fast", "speed", "loading", "load time", "slow", "performance", "snappy", "instant", "quick load")),
+        ("speed", ("fast", "speed", "loading", "load time", "slow", "performance", "snappy", "instant", "quick load", "quick")),
         ("security", ("secure", "security", "safe", "safety", "login", "sign in", "sign up", "password", "auth", "trust", "protect", "privacy")),
-        ("size", ("scalable", "scale", "growth", "grow", "traffic", "many users", "heavy load", "big", "large", "expand", "future-proof")),
+        ("size", ("scalable", "scale", "growth", "grow", "traffic", "many users", "heavy load", "big", "large", "expand", "future-proof", "a few", "some", "several", "many")),
         ("ease", ("easy", "user-friendly", "user friendly", "intuitive", "simple to use", "ease of use", "navigation", "usable")),
         ("quality", ("quality", "high quality", "premium", "polished", "best", "top-notch", "professional quality", "reliable")),
-        ("look", ("clean", "modern", "sleek", "minimal", "minimalist", "bold", "elegant", "classy", "trendy", "beautiful", "nice", "good", "creative", "futuristic", "visual style", "style", "look", "feel", "aesthetic", "theme", "simple")),
+        ("look", ("clean", "modern", "sleek", "minimal", "minimalist", "bold", "elegant", "classy", "trendy", "beautiful", "nice", "attractive", "stylish", "fresh", "calm", "silent", "quiet", "cozy", "warm", "creative", "futuristic", "visual style", "style", "look", "feel", "aesthetic", "theme", "simple")),
     ]
+
+    # 1. Check vague_words and category strictly first.
+    primary_haystack = " ".join([" ".join(words), cat_l]).strip()
     for topic, keywords in topic_map:
+        if topic == "look" and cat_l in _NON_LOOK_CATEGORIES:
+            continue
         for kw in keywords:
-            if re.search(r"\b" + re.escape(kw) + r"\b", joined):
+            if re.search(r"\b" + re.escape(kw) + r"\b", primary_haystack):
+                return topic, primary_word or kw
+
+    # 2. Only fall back to question_text if category is not a known non-look checklist item.
+    if cat_l in _NON_LOOK_CATEGORIES:
+        return None, primary_word
+    q_low = (question_text or "").lower()
+    for topic, keywords in topic_map:
+        if topic == "look" and not _is_actual_look_point(words, category):
+            continue
+        for kw in keywords:
+            if re.search(r"\b" + re.escape(kw) + r"\b", q_low):
                 return topic, primary_word or kw
     return None, primary_word
 
@@ -421,7 +533,7 @@ def _variants_for_topic(topic: str, focus_word: str) -> list[str]:
     return ["text_card", "text_card", "text_card"]
 
 
-def _generate_ai_choices(brief, point, focus_word: str, question_text: str, business: dict, budget: dict) -> dict | None:
+def _generate_ai_choices(brief, point, focus_word: str, question_text: str, business: dict, budget: dict, vague_words: list[str] | None = None) -> dict | None:
     """Call Gemini using all 5 inputs to generate 3 tailored plain-language options.
 
     Returns None when AI is unavailable (missing key, demo mode, timeout, error, bad JSON)
@@ -437,12 +549,13 @@ def _generate_ai_choices(brief, point, focus_word: str, question_text: str, busi
     sig = "|".join([
         str(getattr(brief, "id", "")),
         str(getattr(point, "id", "")),
+        (point.category or "").strip().lower(),
         focus_word.lower(),
         question_text.strip(),
         (brief.original_request or "").strip(),
         budget.get("raw", ""),
     ])
-    cache_key = "br:smart_choices:v1:" + hashlib.sha256(sig.encode("utf-8")).hexdigest()[:24]
+    cache_key = "br:smart_choices:v2:" + hashlib.sha256(sig.encode("utf-8")).hexdigest()[:24]
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -496,7 +609,12 @@ def _generate_ai_choices(brief, point, focus_word: str, question_text: str, busi
 
     topic = parsed.word_type.strip().lower()
     if topic not in _ALLOWED_TOPICS:
-        topic = detect_topic([focus_word], point.category, question_text)[0] or "other"
+        topic = detect_topic(vague_words or [focus_word], point.category, question_text)[0] or "other"
+    # Never allow AI to return visual style palettes ("look") for non-look points.
+    if topic == "look" and not _is_actual_look_point(vague_words or [focus_word], point.category):
+        topic = detect_topic(vague_words or [focus_word], point.category, question_text)[0] or "other"
+        if topic == "look":
+            topic = "other"
 
     variants = _variants_for_topic(topic, focus_word)
     default_pcts = (35, 68, 100)
@@ -537,17 +655,37 @@ def _generate_ai_choices(brief, point, focus_word: str, question_text: str, busi
 
 
 def build_choices(brief, point, vague_words: list[str], question_text: str) -> dict:
-    """Return AI-generated contextual choices using the 5 inputs.
+    """Return AI-generated contextual choices ONLY for vague-word points.
 
-    If AI is unavailable or the word is unknown, returns has_choices=False without
-    inventing fixed options (caller shows only the question, My own answer, and Not sure).
+    Never returns visual style palettes (Minimalist / Bold / Elegant) for Budget,
+    References, Deadline, Revisions, Audience, Objective, Deliverables, Definition
+    of done, or any other non-look checklist category.
     """
     business = detect_business(brief)
     budget = extract_budget(brief)
-    detected_topic, focus_word = detect_topic(vague_words, point.category, question_text)
-    focus = (vague_words[0].strip().lower() if vague_words else "") or focus_word
+    cat_l = (point.category or "").strip().lower()
 
-    ai_result = _generate_ai_choices(brief, point, focus, question_text, business, budget)
+    # Non-look checklist items (Budget, Deadline, References, etc.) must NEVER get
+    # style preview palettes. Return has_choices=False so they show their proper controls.
+    # Exception: a vague-word point categorized as "Cost" (e.g. "affordable") may still
+    # generate cost comparison cards (never "look" palettes).
+    is_vague_cost = cat_l == "cost" and bool(vague_words)
+    if (_is_non_look_category(cat_l) and not is_vague_cost) or not vague_words:
+        return {
+            "has_choices": False,
+            "hide_choices": _is_non_look_category(cat_l) and not is_vague_cost,
+            "word_type": None,
+            "focus_word": cat_l,
+            "choices": [],
+            "business": business,
+            "budget": budget,
+            "source": "none",
+        }
+
+    detected_topic, focus_word = detect_topic(vague_words, point.category, question_text)
+    focus = vague_words[0].strip().lower() or focus_word
+
+    ai_result = _generate_ai_choices(brief, point, focus, question_text, business, budget, vague_words=vague_words)
     if ai_result is None or not ai_result.get("has_choices"):
         return {
             "has_choices": False,

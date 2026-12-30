@@ -380,6 +380,18 @@ def clean_reply(reply, request_text: str, requested_type: str, user_title: str =
             order.append(key)
     points = [merged[key] for key in order][: settings.MAX_POINTS]
 
+    # Drop combined vague-word points (e.g. "Visual style: fresh and classy") so only
+    # one Unclear item per vague word exists.
+    _vw_set = {h["word"].lower() for h in rules.find_vague_words(request_text)}
+    _vw_set.update((item.get("word") or "").strip().lower() for item in (vague_items or []) if item.get("word"))
+    if _vw_set:
+        filtered_points = []
+        for p in points:
+            if p["status"] == "unclear" and _combined_vague_words(p.get("value") or "", _vw_set):
+                continue
+            filtered_points.append(p)
+        points = filtered_points
+
     # Ensure Objective is Confirmed using the client's own non-vague words whenever the request
     # clearly states what to build — even if AI echoed vague words inside Objective or left it Missing.
     extra_vague_spans = [
@@ -515,11 +527,96 @@ def _has_core_category(existing_cats: set[str], aliases: tuple[str, ...]) -> boo
     return False
 
 
-def ensure_core_items(brief: models.Brief) -> int:
-    """Idempotently add any missing core checklist items (and domain fallback items when empty)
-    to an existing or new brief without overwriting any existing points or client answers.
-    Returns the number of points created.
+def _combined_vague_words(value: str, vague_words: set[str]) -> list[str]:
+    """If value is made solely of 2+ vague words + connectors (e.g. 'fresh and classy'),
+    return the matched individual vague words; otherwise return [].
     """
+    raw = (value or "").strip().lower()
+    if not raw or not vague_words:
+        return []
+    tokens = re.findall(r"[a-z0-9'-]+", raw)
+    connectors = {"and", "or", "yet", "very", "really", "super", "quite", "too", "a", "an", "the"}
+    matched = []
+    idx = 0
+    # Check longest matching vague phrases first
+    ordered = sorted(vague_words, key=len, reverse=True)
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in connectors:
+            idx += 1
+            continue
+        hit = None
+        for vw in ordered:
+            vw_toks = re.findall(r"[a-z0-9'-]+", vw)
+            if vw_toks and tokens[idx : idx + len(vw_toks)] == vw_toks:
+                hit = vw_toks
+                break
+        if hit is None:
+            return []
+        matched.append(" ".join(hit))
+        idx += len(hit)
+    unique = []
+    for w in matched:
+        if w not in unique:
+            unique.append(w)
+    return unique if len(unique) >= 2 else []
+
+
+def dedupe_combined_vague_points(brief: models.Brief) -> int:
+    """Remove combined vague-word points (e.g. 'Visual style: fresh and classy') on existing
+    briefs while preserving any saved answers or proposals on surviving single-word points.
+    """
+    all_pts = list(brief.points.prefetch_related("proposals").all())
+    vague_set = {h["word"].lower() for h in rules.find_vague_words(brief.original_request or "")}
+    for p in all_pts:
+        v = (p.value or "").strip().lower()
+        q = (p.quote or "").strip().lower()
+        if p.status == models.Point.STATUS_UNCLEAR and v and v == q and len(v.split()) == 1:
+            vague_set.add(v)
+    if not vague_set:
+        return 0
+
+    by_word = {}
+    for p in all_pts:
+        v = (p.value or "").strip().lower()
+        if v:
+            by_word.setdefault(v, p)
+
+    removed = 0
+    for p in all_pts:
+        if p.status == models.Point.STATUS_CONFIRMED and p.answer_source == models.Point.SOURCE_CLIENT:
+            # Never delete a client-confirmed point!
+            continue
+        parts = _combined_vague_words(p.value, vague_set)
+        if not parts:
+            continue
+        # Only remove when at least one single-word item exists (or create survivors below).
+        targets = [by_word[w] for w in parts if w in by_word and by_word[w].id != p.id]
+        if not targets:
+            continue
+        # Preserve any saved answer or pending proposals onto the first surviving item.
+        if (p.answer or "").strip():
+            for t in targets:
+                if not (t.answer or "").strip():
+                    t.answer = p.answer
+                    t.answer_source = p.answer_source
+                    t.answer_at = p.answer_at
+                    t.save(update_fields=["answer", "answer_source", "answer_at"])
+                    break
+        for pr in list(p.proposals.all()):
+            if not targets[0].proposals.filter(text=pr.text).exists():
+                pr.point = targets[0]
+                pr.save(update_fields=["point"])
+        p.delete()
+        removed += 1
+    return removed
+
+
+def ensure_core_items(brief: models.Brief) -> int:
+    """Idempotently add any missing core checklist items and clean combined vague duplicates
+    without overwriting any existing points or client answers.
+    """
+    dedupe_combined_vague_points(brief)
     existing = list(brief.points.all())
     existing_cats = {re.sub(r"\s+", " ", (p.category or "").strip().lower()) for p in existing}
     next_order = max((p.order for p in existing), default=0) + 1

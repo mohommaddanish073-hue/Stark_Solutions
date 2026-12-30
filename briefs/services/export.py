@@ -26,7 +26,7 @@ from reportlab.platypus import (
 )
 
 from briefs import models
-from briefs.services import briefgen, image_gen, local, questions, rules
+from briefs.services import briefgen, image_gen, local, questions, rules, scoring
 
 FONT_DIR = settings.BASE_DIR / "static" / "fonts"
 FONT_REGULAR = "PlusJakartaSans-Medium"
@@ -507,10 +507,24 @@ def _is_vague_phrase(text: str) -> bool:
 
 
 NOT_DECIDED_VALUE = "Not decided yet / None"
+NO_REFERENCES_VALUE = "No references"
 
 
 def _is_not_decided(text: str) -> bool:
-    return (text or "").strip().lower() == NOT_DECIDED_VALUE.lower()
+    low = (text or "").strip().lower()
+    return low in (NOT_DECIDED_VALUE.lower(), NO_REFERENCES_VALUE.lower())
+
+
+def _is_selected_choice(point, answer: str) -> bool:
+    """True if answer matches one of point.choices' labels (not a request-only action)."""
+    ans = (answer or "").strip().lower()
+    if not ans or _is_request_only_answer(ans):
+        return False
+    for ch in getattr(point, "choices", None) or []:
+        label = (ch.get("label") or "").strip().lower()
+        if label and label == ans:
+            return True
+    return False
 
 
 def _is_meaningless_answer(text: str) -> bool:
@@ -576,28 +590,65 @@ def _dedupe_values(lines: list[str], category: str = "") -> list[str]:
 
 
 def _detect_category(brief, points) -> str:
-    """Detect a clear, accurate project category from request/title/type."""
-    combined = " ".join(filter(None, [brief.original_request, brief.title, brief.project_type])).lower()
-    if any(k in combined for k in ("e-commerce", "ecommerce", "online store", "online shop", "clothing store", "shopping cart", "product pages")):
-        return "E-commerce Website"
-    if any(k in combined for k in ("mobile app", "ios app", "android app", "flutter", "react native")):
-        return "Mobile App"
-    if any(k in combined for k in ("web app", "saas", "dashboard", "portal", "crm")):
-        return "Web Application"
-    if any(k in combined for k in ("portfolio", "landing page", "brochure site", "website", "blog")):
-        return "Website"
-    if any(k in combined for k in ("thumbnail", "youtube cover")):
-        return "Thumbnail Design"
-    if any(k in combined for k in ("logo", "brand identity", "branding")):
-        return "Logo Design"
-    if any(k in combined for k in ("video editing", "youtube video", "reel", "short video", "promo video")):
-        return "Video Editing"
-    if any(k in combined for k in ("graphic design", "poster", "flyer", "banner", "social media post")):
-        return "Graphic Design"
-    if any(k in combined for k in ("copywriting", "article", "content writing", "writing")):
-        return "Writing"
-    raw_type = (brief.project_type or "").strip()
-    return raw_type if raw_type and raw_type.lower() != "other" else "General Project"
+    """Detect project category from CONFIRMED Deliverables and Objective points (not raw text).
+
+    Falls back to brief.project_type if nothing is confirmed yet.
+    So a cafe website with a menu page stays 'Website', while confirmed Deliverables
+    listing logo, menu and signage produce 'Logo, Menu & Signage'.
+    """
+    confirmed_parts = []
+    has_links = brief.links.exists() if getattr(brief, "pk", None) else False
+    has_ref_imgs = brief.ui_templates.filter(kind="image").exists() if getattr(brief, "pk", None) else False
+    for p in points:
+        cat_l = (p.category or "").strip().lower()
+        if cat_l in ("objective", "deliverables", "deliverable", "deliverables/features", "features"):
+            if _classify_point(p, has_brief_links=has_links, has_ref_images=has_ref_imgs) == "confirmed":
+                val = (p.answer if p.answer_source == models.Point.SOURCE_CLIENT and p.answer else p.value) or ""
+                if val.strip():
+                    confirmed_parts.append(val.strip())
+
+    if not confirmed_parts:
+        raw_type = (brief.project_type or "").strip()
+        return raw_type if raw_type and raw_type.lower() != "other" else "General Project"
+
+    text = " ".join(confirmed_parts).lower()
+    checks = [
+        ("E-commerce Website", ("e-commerce", "ecommerce", "online store", "online shop", "shopping cart")),
+        ("Mobile App", ("mobile app", "ios app", "android app", "flutter", "react native")),
+        ("Web Application", ("web app", "saas", "dashboard", "portal", "crm")),
+        ("Website", ("website", "web site", "landing page", "portfolio", "brochure site", "blog")),
+        ("Logo", ("logo",)),
+        ("Menu", ("menu",)),
+        ("Signage", ("signage", "sign board", "signboard", "storefront sign")),
+        ("Packaging", ("packaging", "box design", "label design")),
+        ("Thumbnail Design", ("thumbnail", "youtube cover")),
+        ("Video Editing", ("video editing", "reel", "promo video", "short video")),
+        ("Graphic Design", ("poster", "flyer", "banner", "brochure", "social media post")),
+        ("Writing", ("copywriting", "article", "content writing")),
+    ]
+    found = []
+    is_web = any(k in text for k in ("website", "web site", "web app", "online store", "e-commerce", "ecommerce", "landing page", "portal"))
+    for label, kws in checks:
+        # Don't add "Menu" (print design) just because a website has a "menu page".
+        if label == "Menu" and is_web:
+            continue
+        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in kws):
+            found.append(label)
+
+    # Deduplicate overlapping web labels
+    if "E-commerce Website" in found and "Website" in found:
+        found.remove("Website")
+    if "Web Application" in found and "Website" in found:
+        found.remove("Website")
+
+    if not found:
+        raw_type = (brief.project_type or "").strip()
+        return raw_type if raw_type and raw_type.lower() != "other" else "General Project"
+    if len(found) == 1:
+        return "Logo Design" if found[0] == "Logo" else found[0]
+    if len(found) == 2:
+        return f"{found[0]} & {found[1]}"
+    return ", ".join(found[:-1]) + f" & {found[-1]}"
 
 
 def _section_key_for_point(category: str, value: str = "") -> str:
@@ -613,8 +664,8 @@ def _section_key_for_point(category: str, value: str = "") -> str:
         return "deadline"
     if any(k in cat for k in ("revision", "change", "feedback round", "edits")):
         return "revisions"
-    if any(k in cat for k in ("definition of done", "acceptance", "sign off", "sign-off", "complete")):
-        return "revisions"
+    if any(k in cat for k in ("definition of done", "acceptance", "sign off", "sign-off")):
+        return "definition_of_done"
     if any(k in cat for k in ("payment", "hosting", "domain", "platform", "tech", "stack", "integration", "spec", "format", "dimension", "size", "content owner", "number of", "seo", "performance", "speed", "security")):
         return "specifications"
     if any(k in cat for k in ("audience", "customer", "target")):
@@ -712,14 +763,17 @@ def _has_client_evidence(point) -> bool:
     return False
 
 
-def _classify_point(point, has_brief_links: bool = False) -> str:
-    """Deterministic classification: 'confirmed' | 'unclear' | 'missing' | 'na'."""
+def _classify_point(point, has_brief_links: bool = False, has_ref_images: bool = False) -> str:
+    """Deterministic classification aligned with scoring.compute_score():
+    'confirmed' | 'unclear' | 'missing' | 'na'.
+    """
     if point.status == models.Point.STATUS_NA:
         return "na"
-    # References stay Missing until a real URL is entered (request-only options like 'Provide Links' don't count)
+    # References accept a URL, an uploaded image, OR explicit 'No references' / 'Not decided yet / None'
     if _is_reference_category(point.category):
         if (
             has_brief_links
+            or has_ref_images
             or _has_url(point.answer)
             or _has_url(point.quote)
             or _has_url(point.value)
@@ -727,16 +781,21 @@ def _classify_point(point, has_brief_links: bool = False) -> str:
         ):
             return "confirmed"
         return "missing"
-    # Reject meaningless or request-only client answers
+    # Client-answered points: action options (like 'Provide Links') never count.
+    # Selected suggested options are Confirmed ONLY when 'The client' chose them
+    # (skipping vague checks on option labels like 'Modern' or 'Vintage').
+    # Typed answers still run vague/meaningless checks.
     if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
         if _is_request_only_answer(point.answer):
             return "missing" if point.status == models.Point.STATUS_MISSING else "unclear"
+        if _is_selected_choice(point, point.answer) or _is_not_decided(point.answer):
+            return "confirmed"
         if _is_meaningless_answer(point.answer):
             return "unclear"
         return "confirmed"
     if point.status == models.Point.STATUS_MISSING:
         return "missing"
-    if point.status == models.Point.STATUS_CONFIRMED and point.quote_verified:
+    if point.status == models.Point.STATUS_CONFIRMED and (point.quote_verified or point.answer_source == models.Point.SOURCE_CLIENT):
         return "confirmed"
     return "unclear"
 
@@ -930,47 +989,38 @@ def _build_outstanding_questions(brief, points, conflicts: list[dict]) -> list[d
 
 
 def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[dict], extra_features: list[dict] | None = None) -> dict:
-    """Honest deterministic metrics. Counts extracted features AND core missing decisions."""
+    """Single source of truth: delegates counts and score directly to scoring.compute_score()."""
     has_links = brief.links.exists()
-    confirmed = [p for p in points if _classify_point(p, has_brief_links=has_links) == "confirmed"]
-    unclear = [p for p in points if _classify_point(p, has_brief_links=has_links) == "unclear"]
-    missing = [p for p in points if _classify_point(p, has_brief_links=has_links) == "missing"]
-    na = [p for p in points if _classify_point(p, has_brief_links=has_links) == "na"]
+    has_ref_imgs = brief.ui_templates.filter(kind="image").exists()
+    shared = scoring.compute_score(points)
+    confirmed_count = shared["counts"]["confirmed"]
+    unclear_count = shared["counts"]["unclear"]
+    missing_count = shared["counts"]["missing"]
+    na_count = shared["counts"]["na"]
+    applicable = shared["applicable"]
+    percent = shared["percent"] if shared["percent"] is not None else 0
+    remaining_open = shared["remaining_open"]
+
     pending_proposals = [
         (p, pr)
         for p in points
-        if _classify_point(p, has_brief_links=has_links) in ("unclear", "missing")
+        if _classify_point(p, has_brief_links=has_links, has_ref_images=has_ref_imgs) in ("unclear", "missing")
         for pr in p.pending_proposals()
         if (pr.text or "").strip() and not _is_meaningless_answer(pr.text)
     ]
 
-    # Count core missing decisions only when active points still have unresolved items
+    # Never report core_missing_labels when remaining_open == 0 (PDF must match app: 0 Missing, 0 Unclear).
     core_missing_labels = []
-    if unclear or missing:
+    if remaining_open > 0:
         point_cats_norm = {_norm(p.category) for p in points}
         for aliases, _rank, label, _q in _CORE_REQUIRED_CHECKS:
             if not any(any(a in c for a in aliases) for c in point_cats_norm):
                 core_missing_labels.append(label)
 
-    confirmed_count = len(confirmed) + len(extra_features or [])
-    unclear_count = len(unclear)
-    missing_count = len(missing) + len(core_missing_labels)
-
-    applicable = confirmed_count + unclear_count + missing_count
-    if applicable > 0:
-        pct_raw = Decimal("100") * Decimal(confirmed_count) / Decimal(applicable)
-        percent = int(pct_raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    else:
-        percent = 0
-
-    unresolved_count = unclear_count + missing_count
     genuinely_approved = (
-        brief.state == models.Brief.STATE_SAVED
-        and applicable > 0
-        and unresolved_count == 0
+        applicable > 0
+        and remaining_open == 0
         and len(pending_proposals) == 0
-        and len(conflicts) == 0
-        and len(outstanding_q) == 0
         and percent == 100
     )
 
@@ -986,9 +1036,10 @@ def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[d
         "unclear_count": unclear_count,
         "missing_count": missing_count,
         "core_missing_labels": core_missing_labels,
-        "na_count": len(na),
+        "na_count": na_count,
         "applicable": applicable,
         "percent": percent,
+        "remaining_open": remaining_open,
         "unconfirmed_proposals_count": len(pending_proposals),
         "genuine_conflicts_count": len(conflicts),
         "outstanding_questions_count": len(outstanding_q),
@@ -1002,7 +1053,7 @@ def _compute_metrics(brief, points, conflicts: list[dict], outstanding_q: list[d
 def _evidence_text(point, has_brief_links: bool = False) -> str:
     cls = _classify_point(point, has_brief_links=has_brief_links)
     if _is_reference_category(point.category) and cls == "missing":
-        return "No reference URL provided yet. Requests like 'Provide Links' do not count as an answer."
+        return "No reference URL or image provided yet. Requests like 'Provide Links' do not count as an answer."
     if cls == "missing":
         return "Not provided in the original client request."
     if point.answer_source == models.Point.SOURCE_CLIENT and (point.answer or "").strip():
@@ -1361,10 +1412,16 @@ def _vague_words_block(brief, styles):
 def _build_story(brief, sections: list[dict], points: list, today: date):
     styles = _styles()
     has_links = brief.links.exists()
+    has_ref_imgs = brief.ui_templates.filter(kind="image").exists()
     extra_features = _extract_request_features(brief.original_request, points)
     conflicts = _collect_all_conflicts(points, original_request=brief.original_request)
     outstanding_q = _build_outstanding_questions(brief, points, conflicts)
     metrics = _compute_metrics(brief, points, conflicts, outstanding_q, extra_features=extra_features)
+    if metrics["remaining_open"] == 0:
+        # Never show extra_features as Unclear or Missing when the brief has 0 of both.
+        extra_features = [f for f in extra_features if f.get("status", "confirmed") == "confirmed"]
+        outstanding_q = []
+        metrics["outstanding_questions_count"] = 0
     sections_map = _section_lookup(sections)
     detected_category = _detect_category(brief, points)
 
@@ -1439,7 +1496,7 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
     # 4. Requirements Analysis (includes extracted features + core missing items)
     req_rows = []
     for p in points:
-        cls = _classify_point(p, has_brief_links=has_links)
+        cls = _classify_point(p, has_brief_links=has_links, has_ref_images=has_ref_imgs)
         if cls == "na":
             continue
         desc = (p.confirmed_value if cls == "confirmed" else p.value) or "Not stated"
@@ -1482,11 +1539,15 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
     # 5. Clarification Answers & Attribution
     clar_rows = []
     for p in points:
-        cls = _classify_point(p)
+        cls = _classify_point(p, has_brief_links=has_links, has_ref_images=has_ref_imgs)
         if p.answer_source == models.Point.SOURCE_CLIENT and (p.answer or "").strip():
             when = f"{p.answer_at:%d %b %Y}" if p.answer_at else "Date not recorded"
-            meaningless = _is_meaningless_answer(p.answer)
-            detail = p.answer.strip() if meaningless else (briefgen._choice_detail(p) or p.answer.strip())
+            meaningless = (
+                not _is_selected_choice(p, p.answer)
+                and not _is_not_decided(p.answer)
+                and _is_meaningless_answer(p.answer)
+            )
+            detail = p.answer.strip() if meaningless else (briefgen.choice_title_and_desc(p) or p.answer.strip())
             status_text = "Rejected \u2014 Unclear" if meaningless else ("Client-confirmed" if cls == "confirmed" else "Needs review")
             status_style = styles["status_warn"] if (meaningless or cls != "confirmed") else styles["status_ok"]
             clar_rows.append([
@@ -1546,6 +1607,7 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         "budget": [],
         "deadline": [],
         "revisions": [],
+        "definition_of_done": [],
     }
     for feat in extra_features:
         buckets["features"].append(feat["category"])
@@ -1553,7 +1615,7 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
     unconfirmed_texts = set()
     confirmed_cats_norm = set()
     for p in points:
-        cls = _classify_point(p, has_brief_links=has_links)
+        cls = _classify_point(p, has_brief_links=has_links, has_ref_images=has_ref_imgs)
         if cls == "na":
             continue
         if cls != "confirmed":
@@ -1562,11 +1624,15 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
                     unconfirmed_texts.add(_norm(t))
             continue
         confirmed_cats_norm.add(_norm(p.category))
-        target = _section_key_for_point(p.category, p.answer or p.value)
+        # Route strictly by point.category (never re-split chosen descriptions into other rows).
+        target = _section_key_for_point(p.category)
         if target not in buckets:
             continue
-        val = (briefgen._choice_detail(p) if p.answer_source == models.Point.SOURCE_CLIENT else "") or p.confirmed_value
-        if val and not _is_meaningless_answer(val):
+        if p.answer_source == models.Point.SOURCE_CLIENT and (p.answer or "").strip():
+            val = briefgen.choice_title_and_desc(p)
+        else:
+            val = p.confirmed_value
+        if val and (_is_selected_choice(p, p.answer) or _is_not_decided(val) or not _is_meaningless_answer(val)):
             buckets[target].append(_strip_category_prefix(p.category, val))
 
     # Only carry editor section items through if they are NOT unconfirmed/rejected values
@@ -1583,8 +1649,8 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         "deadline": "deadline",
         "timeline": "deadline",
         "revisions": "revisions",
-        "definition_of_done": "revisions",
-        "acceptance": "revisions",
+        "definition_of_done": "definition_of_done",
+        "acceptance": "definition_of_done",
     }
     for sk, target in section_to_bucket.items():
         for item in _section_text_items(sections_map.get(sk)):
@@ -1611,6 +1677,7 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
         ("Budget", "budget"),
         ("Deadline", "deadline"),
         ("Revision Terms", "revisions"),
+        ("Definition of done", "definition_of_done"),
     ]
     spec_rows = []
     for label, bucket_key in spec_defs:
@@ -1620,7 +1687,7 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
             Paragraph(_para_text(" \u00b7 ".join(deduped)) if deduped else "To be confirmed", styles["body"] if deduped else styles["empty"]),
         ])
 
-    # Deduplicated reference links
+    # Deduplicated reference links, uploaded reference images, or explicit "No references"
     ref_seen = set()
     ref_lines = []
     for link in brief.links.all():
@@ -1630,6 +1697,13 @@ def _build_story(brief, sections: list[dict], points: list, today: date):
             ref_seen.add(key)
             note = (link.note or "").strip()
             ref_lines.append(f"{url} \u2014 {note}" if note else url)
+    for tmpl in brief.ui_templates.filter(kind="image"):
+        ref_lines.append(f"Uploaded reference image: {tmpl.filename}")
+    if not ref_lines:
+        for p in points:
+            if _is_reference_category(p.category) and p.answer_source == models.Point.SOURCE_CLIENT and _is_not_decided(p.answer):
+                ref_lines.append(p.answer.strip())
+                break
     spec_rows.append([
         Paragraph("<b>References &amp; URLs</b>", styles["body"]),
         Paragraph(_para_text("\n".join(ref_lines)) if ref_lines else "To be confirmed", styles["small"] if ref_lines else styles["empty"]),

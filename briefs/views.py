@@ -261,7 +261,13 @@ def _point_row(point) -> dict:
 
 
 NOT_DECIDED_VALUE = "Not decided yet / None"
-_NOT_DECIDED_CATEGORIES = {"budget", "deadline", "references", "reference"}
+NO_REFERENCES_VALUE = "No references"
+_NOT_DECIDED_CATEGORIES = {"budget", "deadline"}
+_REFERENCES_CATEGORIES = {"references", "reference", "inspiration"}
+
+
+def _is_references_category(category: str) -> bool:
+    return (category or "").strip().lower() in _REFERENCES_CATEGORIES
 
 
 def _allows_not_decided(category: str) -> bool:
@@ -496,6 +502,18 @@ def _apply_answer(brief, point, text: str, mode: str):
     now = timezone.now()
     with transaction.atomic():
         if mode == "client":
+            if export._is_request_only_answer(text):
+                # Action options like "Provide Links" are not answers; keep open.
+                models.Proposal.objects.create(point=point, text=text, agreed=False)
+                _record(
+                    point,
+                    old_value=old_value,
+                    new_value=text,
+                    old_status=old_status,
+                    new_status=point.effective_label,
+                    actor=models.Point.SOURCE_USER,
+                )
+                return
             point.answer = text
             point.answer_source = models.Point.SOURCE_CLIENT
             point.answer_at = now
@@ -550,6 +568,12 @@ def answer_point(request, brief_id, point_id):
         choice = str(data.get("choice") or "").strip()
         own = str(data.get("answer_text") or "").strip()
         mode = str(data.get("mode") or "").strip()
+        if choice == "no_references" and _is_references_category(point.category):
+            _apply_answer(brief, point, NO_REFERENCES_VALUE, models.Point.SOURCE_CLIENT)
+            _after_change(brief)
+            nxt = _next_open_point(brief, point)
+            base = reverse("briefs:clarify", args=[brief.id])
+            return redirect(f"{base}?point={nxt.id}" if nxt else base)
         if choice == "not_decided" and _allows_not_decided(point.category):
             _apply_answer(brief, point, NOT_DECIDED_VALUE, models.Point.SOURCE_CLIENT)
             _after_change(brief)
@@ -1138,9 +1162,13 @@ def clarify(request, brief_id):
             }
         )
     links = [link for link in brief.links.all() if link.point_id == current.id or link.point_id is None]
-    vague_hits = rules.find_vague_words(
-        " ".join(part for part in (current.quote, current.value, current.category) if part)
-    )
+    vague_source_parts = [current.quote, current.value]
+    if (current.category or "").strip().lower() in clarify_choices._LOOK_CATEGORY_NAMES or current.category in rules.VAGUE_CATEGORIES:
+        vague_source_parts.append(current.category)
+    vague_hits = rules.find_vague_words(" ".join(part for part in vague_source_parts if part))
+    cat_low = (current.category or "").strip().lower()
+    is_non_look = clarify_choices._is_non_look_category(cat_low)
+    allow_vague_cost = cat_low == "cost" and bool(vague_hits)
     if (
         not vague_hits
         and current.status == models.Point.STATUS_UNCLEAR
@@ -1148,12 +1176,15 @@ def clarify(request, brief_id):
         and (current.value or "").strip()
         and (current.value or "").strip().lower() == (current.quote or "").strip().lower()
         and current.category in rules.VAGUE_CATEGORIES
+        and (not is_non_look or cat_low == "cost")
     ):
         vague_words = [current.value.strip().lower()]
     else:
-        if not vague_hits and current.status == models.Point.STATUS_UNCLEAR:
-            vague_hits = rules.find_vague_words(brief.original_request)
-        vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+        vague_words = (
+            []
+            if (is_non_look and not allow_vague_cost)
+            else sorted({hit["word"].lower() for hit in vague_hits})
+        )
     question_text = questions.plain_question(brief, current)
     choice_bundle = clarify_choices.build_choices(brief, current, vague_words, question_text)
     if choice_bundle["has_choices"]:
@@ -1178,8 +1209,17 @@ def clarify(request, brief_id):
         show_collages = False
     else:
         smart_choices = []
-        display_choices = choices
-        show_collages = bool(vague_words and choices)
+        # Strip any leaked visual style palette choices saved earlier on non-look points.
+        if is_non_look:
+            display_choices = clarify_choices.strip_leaked_style_choices(choices)
+            cleaned_db_choices = clarify_choices.strip_leaked_style_choices(current.choices or [])
+            if cleaned_db_choices != (current.choices or []):
+                current.choices = cleaned_db_choices
+                current.save(update_fields=["choices"])
+            show_collages = False
+        else:
+            display_choices = choices
+            show_collages = bool(vague_words and choices)
     context = {
         "brief": brief,
         "summary": False,
@@ -1204,6 +1244,8 @@ def clarify(request, brief_id):
         "choices": display_choices,
         "links": links,
         "allow_not_decided": _allows_not_decided(current.category),
+        "allow_no_references": _is_references_category(current.category),
+        "no_references_value": NO_REFERENCES_VALUE,
         "not_decided_value": NOT_DECIDED_VALUE,
         "draft": draft,
         "error_message": message,
@@ -1220,9 +1262,10 @@ def suggestion_image(request, brief_id, point_id, choice_index):
     if choice_index < 0 or choice_index >= len(choices):
         return _json_error("Suggestion not found.", 404)
     choice = choices[choice_index]
-    vague_hits = rules.find_vague_words(
-        " ".join(part for part in (point.quote, point.value, point.category) if part)
-    )
+    vague_source_parts = [point.quote, point.value]
+    if (point.category or "").strip().lower() in clarify_choices._LOOK_CATEGORY_NAMES or point.category in rules.VAGUE_CATEGORIES:
+        vague_source_parts.append(point.category)
+    vague_hits = rules.find_vague_words(" ".join(part for part in vague_source_parts if part))
     if (
         not vague_hits
         and point.status == models.Point.STATUS_UNCLEAR
@@ -1230,12 +1273,15 @@ def suggestion_image(request, brief_id, point_id, choice_index):
         and (point.value or "").strip()
         and (point.value or "").strip().lower() == (point.quote or "").strip().lower()
         and point.category in rules.VAGUE_CATEGORIES
+        and not clarify_choices._is_non_look_category(point.category)
     ):
         vague_words = [point.value.strip().lower()]
     else:
-        if not vague_hits and point.status == models.Point.STATUS_UNCLEAR:
-            vague_hits = rules.find_vague_words(brief.original_request)
-        vague_words = sorted({hit["word"].lower() for hit in vague_hits})
+        vague_words = (
+            []
+            if clarify_choices._is_non_look_category(point.category)
+            else sorted({hit["word"].lower() for hit in vague_hits})
+        )
     cached = image_gen.find_cached_file(brief.id, point.id, choice_index) is not None
     try:
         _path, source = image_gen.generate_or_get_collage(brief, point, choice_index, choice, vague_words)
@@ -1356,7 +1402,20 @@ def ui_templates_view(request, brief_id):
         item = brief.ui_templates.filter(pk=request.POST.get("id")).first()
         if item is None:
             return _json_error("Template not found.", 404)
+        deleted_kind = item.kind
         item.delete()
+        if deleted_kind == models.UiTemplate.KIND_IMAGE:
+            still_has_image = brief.ui_templates.filter(kind=models.UiTemplate.KIND_IMAGE).exists()
+            still_has_link = brief.links.exists()
+            if not still_has_image and not still_has_link:
+                for ref_pt in brief.points.all():
+                    if _is_references_category(ref_pt.category) and (ref_pt.answer or "").startswith("Uploaded reference image:"):
+                        ref_pt.answer = ""
+                        ref_pt.answer_source = ""
+                        ref_pt.answer_at = None
+                        ref_pt.status = models.Point.STATUS_MISSING
+                        ref_pt.save(update_fields=["answer", "answer_source", "answer_at", "status"])
+                        _after_change(brief)
         return _ui_templates_payload(request, brief, "Template removed", point=point)
 
     upload = request.FILES.get("file")
@@ -1388,6 +1447,14 @@ def ui_templates_view(request, brief_id):
     models.UiTemplate.objects.create(
         brief=brief, point=point, file=upload, kind=kind, caption=caption, original_name=name[:255]
     )
+    if kind == models.UiTemplate.KIND_IMAGE:
+        ref_pt = point if (point is not None and _is_references_category(point.category)) else next(
+            (p for p in brief.points.all() if _is_references_category(p.category) and p.status != models.Point.STATUS_CONFIRMED),
+            None,
+        )
+        if ref_pt is not None:
+            _apply_answer(brief, ref_pt, f"Uploaded reference image: {name[:200]}", models.Point.SOURCE_CLIENT)
+            _after_change(brief)
     return _ui_templates_payload(request, brief, "Template added", point=point)
 
 

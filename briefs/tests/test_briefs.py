@@ -1,7 +1,7 @@
 import io
 import json
 import tempfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
    
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -10,7 +10,27 @@ from PIL import Image
 
 from briefs import models
 from briefs.schemas import AnalysisReply
-from briefs.services import analysis, demo, export, gemini, local, scoring, rules
+from briefs.services import analysis, briefgen, clarify_choices, demo, export, gemini, local, scoring, rules
+
+_ORIG_GENERATE_AI_CHOICES = clarify_choices._generate_ai_choices
+_NETWORK_PATCHERS = []
+
+
+def setUpModule():
+    # Ensure unit tests never make live Gemini network calls.
+    p_choices = patch("briefs.services.clarify_choices._generate_ai_choices", return_value=None)
+    p_client = patch(
+        "briefs.services.gemini._load_client",
+        side_effect=AssertionError("Unmocked live Gemini call in test suite"),
+    )
+    for p in (p_choices, p_client):
+        p.start()
+        _NETWORK_PATCHERS.append(p)
+
+
+def tearDownModule():
+    while _NETWORK_PATCHERS:
+        _NETWORK_PATCHERS.pop().stop()
 
 SAMPLE = demo.DEMO_SAMPLE
 LONG_TEXT = ("This is a long line of brief text that must wrap across many lines in the PDF. " * 40)
@@ -1428,6 +1448,7 @@ class VagueWordDetectionTests(TestCase):
         fake_client = MagicMock()
         fake_client.models.generate_content.return_value = _FakeResponse(fake_ai_json)
         text = "A breezy and calm website for yoga"
+        # Call _ai_detect_vague directly using mocked client (bypassing setUpModule shortcut).
         with override_settings(GEMINI_API_KEY="test-key", BRIEFREADY_DEMO_MODE=False), patch(
             "briefs.services.gemini._load_client", return_value=fake_client
         ):
@@ -1500,3 +1521,360 @@ class VagueWordDetectionTests(TestCase):
         self.assertEqual(calm_pts[0].answer_source, models.Point.SOURCE_CLIENT)
         self.assertEqual(calm_pts[0].status, models.Point.STATUS_CONFIRMED)
         self.assertEqual(silent_pts[0].status, models.Point.STATUS_UNCLEAR)
+
+
+@override_settings(BRIEFREADY_DEMO_MODE=False, GEMINI_API_KEY="test-key")
+class ReviewAndPdfBugfixTests(TestCase):
+    def _png(self, name="ref.png"):
+        buf = io.BytesIO()
+        Image.new("RGB", (20, 20), "#D9814F").save(buf, format="PNG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+    def test_selected_option_with_vague_word_confirmed_only_for_client(self):
+        brief = models.Brief.objects.create(
+            owner_id="own-1", title="Bakery", project_type="Logo",
+            original_request="fresh bakery logo",
+        )
+        pt = models.Point.objects.create(
+            brief=brief, category="Look", value="fresh", status="unclear", ai_status="unclear",
+            quote="fresh", quote_start=0, quote_end=5, reason="Vague",
+            choices=[{"label": "Modern vintage blend", "description": "Clean serif with warm badges.", "effect": "Best if warm. Trade-off: more time."}],
+        )
+        # Freelancer choice stays Proposed / Unclear
+        pt.answer = "Modern vintage blend"
+        pt.answer_source = models.Point.SOURCE_USER
+        self.assertEqual(export._classify_point(pt), "unclear")
+        # Client choice is Confirmed even though title contains "Modern" and "vintage"
+        pt.answer_source = models.Point.SOURCE_CLIENT
+        pt.status = models.Point.STATUS_CONFIRMED
+        self.assertEqual(export._classify_point(pt), "confirmed")
+        # PDF prints ONLY title and description (no Best if / Trade-off)
+        detail = briefgen.choice_title_and_desc(pt)
+        self.assertEqual(detail, "Modern vintage blend \u2014 Clean serif with warm badges.")
+        self.assertNotIn("Best if", detail)
+        self.assertNotIn("Trade-off", detail)
+        # Free-typed vague answer is still rejected as unclear
+        pt.choices = []
+        pt.answer = "modern and clean"
+        self.assertEqual(export._classify_point(pt), "unclear")
+
+    def test_action_option_provide_links_not_confirmed(self):
+        brief = models.Brief.objects.create(
+            owner_id="own-act", title="Bakery", project_type="Logo", original_request="logo for bakery"
+        )
+        ref = models.Point.objects.create(brief=brief, category="References", status="missing", ai_status="missing")
+        s = self.client.session
+        s["briefready_owner"] = "own-act"
+        s.save()
+        self.client.post(f"/briefs/{brief.id}/points/{ref.id}/answer/", {"answer_text": "Provide Links", "mode": "client"})
+        ref.refresh_from_db()
+        self.assertNotEqual(ref.status, "confirmed")
+        self.assertEqual(export._classify_point(ref), "missing")
+
+    def test_combined_vague_item_deduped_without_losing_answers_or_proposals(self):
+        brief = models.Brief.objects.create(
+            owner_id="own-dup", title="Bakery", project_type="Logo",
+            original_request="fresh and classy bakery logo",
+        )
+        combined = models.Point.objects.create(
+            brief=brief, category="Visual style", value="fresh and classy",
+            status="unclear", ai_status="unclear", quote="fresh and classy",
+            answer="Warm cream", answer_source="",
+        )
+        models.Proposal.objects.create(point=combined, text="Airy editorial", agreed=False)
+        fresh = models.Point.objects.create(
+            brief=brief, category="Look", value="fresh", status="unclear", ai_status="unclear", quote="fresh", quote_start=0, quote_end=5
+        )
+        models.Point.objects.create(
+            brief=brief, category="Look", value="classy", status="unclear", ai_status="unclear", quote="classy", quote_start=10, quote_end=16
+        )
+        removed = analysis.dedupe_combined_vague_points(brief)
+        self.assertEqual(removed, 1)
+        self.assertFalse(brief.points.filter(value="fresh and classy").exists())
+        fresh.refresh_from_db()
+        self.assertEqual(fresh.answer, "Warm cream")
+        self.assertTrue(fresh.proposals.filter(text="Airy editorial").exists())
+
+    def test_category_uses_confirmed_deliverables_and_objective_only(self):
+        # Cafe website with a "menu page" must stay Website, NOT Menu Design!
+        cafe = models.Brief.objects.create(
+            owner_id="own-cat", title="Cafe", project_type="Website",
+            original_request="Build a cafe website with a menu page.",
+        )
+        p_obj = models.Point.objects.create(
+            brief=cafe, category="Objective", value="cafe website", status="confirmed",
+            ai_status="confirmed", quote="cafe website", quote_start=8, quote_end=20,
+        )
+        p_del = models.Point.objects.create(
+            brief=cafe, category="Deliverables", value="website with menu page", status="confirmed",
+            ai_status="confirmed", quote="cafe website with a menu page", quote_start=8, quote_end=37,
+        )
+        self.assertEqual(export._detect_category(cafe, [p_obj, p_del]), "Website")
+
+        # Confirmed logo, menu and signage => all 3 included (NOT just Logo Design!)
+        bakery = models.Brief.objects.create(
+            owner_id="own-cat2", title="Bakery", project_type="Other",
+            original_request="Logo, menu and signage for my bakery.",
+        )
+        b_del = models.Point.objects.create(
+            brief=bakery, category="Deliverables", value="logo, printed menu and storefront signage",
+            status="confirmed", ai_status="confirmed", quote="Logo, menu and signage", quote_start=0, quote_end=22,
+        )
+        cat = export._detect_category(bakery, [b_del])
+        self.assertIn("Logo", cat)
+        self.assertIn("Menu", cat)
+        self.assertIn("Signage", cat)
+
+    def test_reference_image_upload_confirms_and_delete_reverts_to_missing(self):
+        brief = models.Brief.objects.create(
+            owner_id="own-refimg", title="Bakery", project_type="Logo", original_request="bakery logo"
+        )
+        ref = models.Point.objects.create(brief=brief, category="References", status="missing", ai_status="missing")
+        s = self.client.session
+        s["briefready_owner"] = "own-refimg"
+        s.save()
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            up = self.client.post(
+                f"/briefs/{brief.id}/templates/",
+                {"file": self._png("bakery_inspo.png"), "point_id": ref.id},
+            )
+            self.assertEqual(up.status_code, 200)
+            ref.refresh_from_db()
+            self.assertEqual(ref.status, "confirmed")
+            self.assertIn("bakery_inspo.png", ref.answer)
+            self.assertEqual(export._classify_point(ref, has_ref_images=True), "confirmed")
+            tmpl = brief.ui_templates.get()
+            rm = self.client.post(
+                f"/briefs/{brief.id}/templates/",
+                {"action": "delete", "id": tmpl.id, "point_id": ref.id},
+            )
+            self.assertEqual(rm.status_code, 200)
+            ref.refresh_from_db()
+            self.assertEqual(ref.status, "missing")
+            self.assertEqual(export._classify_point(ref, has_ref_images=False), "missing")
+
+    def test_full_bakery_brief_100_percent_definition_of_done_and_block_on_clear(self):
+        text = "Design something fresh and classy for my bakery: logo, menu and signage."
+        reply = make_reply(
+            [
+                {"category": "Objective", "value": "Bakery logo, menu and signage", "status": "confirmed", "source_quote": "bakery: logo, menu and signage", "reason": "Stated.", "priority": 1},
+                {"category": "Deliverables", "value": "Logo, menu and signage", "status": "confirmed", "source_quote": "logo, menu and signage", "reason": "Stated.", "priority": 3},
+                {"category": "Visual style", "value": "fresh and classy", "status": "unclear", "source_quote": "fresh and classy", "reason": "Vague.", "priority": 6},
+            ],
+            title="Bakery Branding",
+            project_type="Logo",
+        )
+        with patch("briefs.services.gemini.request_analysis", return_value=reply):
+            res = self.client.post("/briefs/new/", {"request_text": text, "project_type": "Logo"})
+        self.assertEqual(res.status_code, 302)
+        brief = models.Brief.objects.get()
+        # No duplicate combined "fresh and classy" point!
+        self.assertFalse(brief.points.filter(value__iexact="fresh and classy").exists())
+        self.assertTrue(brief.points.filter(value__iexact="fresh").exists())
+        self.assertTrue(brief.points.filter(value__iexact="classy").exists())
+
+        # Give fresh a suggestion option containing "Modern" to verify chosen option stays Confirmed
+        fresh_pt = brief.points.get(value__iexact="fresh")
+        fresh_pt.choices = [{"label": "Modern airy bakery", "description": "Open white layout with crisp type.", "effect": "Best if clean. Trade-off: needs bright photos."}]
+        fresh_pt.save()
+        self.client.post(f"/briefs/{brief.id}/points/{fresh_pt.id}/answer/", {"choice": "0", "mode": "client"})
+
+        # References -> "No references"
+        ref_pt = brief.points.get(category="References")
+        self.client.post(f"/briefs/{brief.id}/points/{ref_pt.id}/answer/", {"choice": "no_references"})
+
+        # Answer every remaining open item
+        for p in brief.points.filter(status__in=["missing", "unclear"]):
+            if p.category == "Definition of done":
+                ans = "Print-ready PDF files delivered and approved"
+            elif p.category in ("Budget", "Deadline"):
+                ans = "Not decided yet / None"
+            else:
+                ans = f"Confirmed {p.category} details"
+            self.client.post(f"/briefs/{brief.id}/points/{p.id}/answer/", {"answer_text": ans, "mode": "client"})
+
+        pts = list(brief.points.prefetch_related("proposals"))
+        sc = scoring.compute_score(pts)
+        self.assertEqual(sc["percent"], 100)
+        self.assertEqual(sc["counts"]["unclear"], 0)
+        self.assertEqual(sc["counts"]["missing"], 0)
+
+        from datetime import date
+        export._register_fonts()
+        story, metrics = export._build_story(brief, [], pts, date.today())
+        self.assertEqual(metrics["percent"], 100)
+        self.assertEqual(metrics["unclear_count"], 0)
+        self.assertEqual(metrics["missing_count"], 0)
+        self.assertEqual(metrics["core_missing_labels"], [])
+        # Check Definition of done row exists separately from Revision Terms & no "Best if"/"Trade-off"
+        flat_text = []
+        def _walk(obj):
+            if hasattr(obj, "text") and isinstance(obj.text, str):
+                flat_text.append(obj.text)
+            if hasattr(obj, "_content"):
+                for f in obj._content:
+                    _walk(f)
+            if hasattr(obj, "_cellvalues"):
+                for row in obj._cellvalues:
+                    for cell in row:
+                        if isinstance(cell, list):
+                            for f in cell:
+                                _walk(f)
+                        else:
+                            _walk(cell)
+        for fl in story:
+            _walk(fl)
+        joined = "\n".join(flat_text)
+        self.assertIn("Definition of done", joined)
+        self.assertIn("No references", joined)
+        self.assertIn("Modern airy bakery", joined)
+        self.assertNotIn("Best if", joined)
+        self.assertNotIn("Trade-off", joined)
+        self.assertIn("Logo", export._detect_category(brief, pts))
+        self.assertIn("Menu", export._detect_category(brief, pts))
+        self.assertIn("Signage", export._detect_category(brief, pts))
+
+        exp_ok = post_json(self.client, f"/briefs/{brief.id}/export/", {})
+        self.assertEqual(exp_ok.status_code, 200)
+        self.assertTrue(exp_ok.content.startswith(b"%PDF"))
+
+        # Clear one answer -> export MUST be blocked with 403!
+        post_json(self.client, f"/briefs/{brief.id}/points/{ref_pt.id}/answer/", {"action": "remove"})
+        exp_blocked = post_json(self.client, f"/briefs/{brief.id}/export/", {})
+        self.assertEqual(exp_blocked.status_code, 403)
+
+    def test_non_look_categories_never_receive_style_palettes_and_clean_stale_choices(self):
+        brief = models.Brief.objects.create(
+            owner_id="own-pal",
+            title="Modern Bakery",
+            project_type="Website",
+            original_request="Make a modern, clean, fresh and classy website for my bakery.",
+        )
+        s = self.client.session
+        s["briefready_owner"] = "own-pal"
+        s.save()
+
+        # Stale leaked style palettes saved on non-look categories in existing briefs
+        stale_cases = {
+            "Budget": [
+                {"label": "Clean and professional", "description": "Simple style.", "effect": ""},
+                {"label": "Modern and vibrant", "description": "Bright colors.", "effect": ""},
+                {"label": "Academic and classic", "description": "Classic look.", "effect": ""},
+            ],
+            "References": [
+                {"label": "Minimalist modern style", "description": "Airy space.", "effect": ""},
+                {"label": "Vintage artisan aesthetic", "description": "Warm tones.", "effect": ""},
+                {"label": "Bold colorful branding", "description": "High contrast.", "effect": ""},
+            ],
+            "Deadline": [
+                {"label": "Minimalist", "description": "Wide open space.", "effect": ""},
+                {"label": "Bold", "description": "High-contrast cards.", "effect": ""},
+                {"label": "Elegant", "description": "Frosted glass navbar.", "effect": ""},
+            ],
+            "Objective": [
+                {"label": "Minimalist logo design", "description": "Clean mark.", "effect": ""},
+                {"label": "Vintage serif typography", "description": "Classic serif.", "effect": ""},
+                {"label": "Soft pastel color palette", "description": "Pastel tones.", "effect": ""},
+            ],
+        }
+        non_look_points = {}
+        for cat in ("Objective", "Audience", "Deliverables", "Budget", "Deadline", "References", "Revisions", "Definition of done"):
+            choices = stale_cases.get(cat, [])
+            if cat == "Revisions":
+                # Legitimate non-style choice including bare word "Minimal" must be kept!
+                choices = [
+                    {"label": "Standard", "description": "Two rounds.", "effect": ""},
+                    {"label": "Unlimited", "description": "Open revisions.", "effect": ""},
+                    {"label": "Minimal", "description": "One minor round.", "effect": ""},
+                ]
+            non_look_points[cat] = models.Point.objects.create(
+                brief=brief, category=cat, status="missing", ai_status="missing", choices=choices
+            )
+
+        look_pt = models.Point.objects.create(
+            brief=brief, category="Visual style", value="modern", quote="modern",
+            quote_start=7, quote_end=13, status="unclear", ai_status="unclear",
+        )
+
+        fake_look_bundle = {
+            "has_choices": True,
+            "word_type": "look",
+            "options": [
+                {"index": 0, "label": "Minimalist", "see": "Clean open space.", "best_if": "calm look.", "tradeoff": "Needs good photos.", "recommended": True, "recommended_reason": "Fits budget.", "preview_variant": "style_minimal"},
+                {"index": 1, "label": "Bold", "see": "Strong contrast.", "best_if": "stand out.", "tradeoff": "Extra styling.", "recommended": False, "recommended_reason": "", "preview_variant": "style_bold"},
+                {"index": 2, "label": "Elegant", "see": "Glass bar.", "best_if": "boutique feel.", "tradeoff": "Higher cost.", "recommended": False, "recommended_reason": "", "preview_variant": "style_elegant"},
+            ],
+        }
+        with patch("briefs.services.clarify_choices._generate_ai_choices", return_value=fake_look_bundle) as mocked_ai:
+            # 1. Direct build_choices must refuse non-look categories without calling AI
+            for cat, pt in non_look_points.items():
+                bundle = clarify_choices.build_choices(brief, pt, [], f"Which {cat} looks best?")
+                self.assertFalse(bundle["has_choices"], cat)
+                self.assertEqual(bundle["choices"], [], cat)
+                # Even if a vague word leaks into Budget/References/Deadline, look is blocked
+                bundle2 = clarify_choices.build_choices(brief, pt, ["modern"], f"Which {cat}?")
+                self.assertFalse(bundle2["has_choices"], cat)
+                self.assertEqual(bundle2["choices"], [], cat)
+            mocked_ai.assert_not_called()
+
+            # 2. HTTP /clarify/ must strip stale style palettes from HTML and DB for non-look items
+            for cat, pt in non_look_points.items():
+                res = self.client.get(f"/briefs/{brief.id}/clarify/?point={pt.id}")
+                self.assertEqual(res.status_code, 200, cat)
+                html = res.content.decode()
+                self.assertNotIn("mod-preview-minimal", html, cat)
+                self.assertNotIn("mod-preview-bold", html, cat)
+                self.assertNotIn("mod-preview-elegant", html, cat)
+                self.assertNotIn("Minimalist", html, cat)
+                self.assertNotIn("Academic and classic", html, cat)
+                self.assertNotIn("Vintage artisan aesthetic", html, cat)
+                pt.refresh_from_db()
+                if cat in stale_cases:
+                    self.assertEqual(pt.choices, [], f"{cat} stale choices should be cleaned from DB")
+                if cat == "Revisions":
+                    self.assertEqual([c["label"] for c in pt.choices], ["Standard", "Unlimited", "Minimal"])
+                    self.assertIn("Minimal", html)
+                if cat in ("Budget", "Deadline"):
+                    self.assertIn("Not decided yet / None", html, cat)
+                if cat == "References":
+                    self.assertIn("No references", html)
+            mocked_ai.assert_not_called()
+
+            # 3. Actual Visual style point ("modern") MUST still receive its topic-specific previews
+            res_look = self.client.get(f"/briefs/{brief.id}/clarify/?point={look_pt.id}")
+            self.assertEqual(res_look.status_code, 200)
+            look_html = res_look.content.decode()
+            self.assertIn("mod-preview-minimal", look_html)
+            self.assertIn("mod-preview-bold", look_html)
+            self.assertIn("mod-preview-elegant", look_html)
+            mocked_ai.assert_called_once()
+
+        # 4. Unit test: even if AI tries to return word_type="look" on a non-look point (e.g. Cost),
+        #    _generate_ai_choices overrides it so style palettes never appear.
+        cost_pt = models.Point.objects.create(
+            brief=brief, category="Cost", value="affordable", quote="affordable",
+            status="unclear", ai_status="unclear",
+        )
+        fake_resp = MagicMock()
+        fake_resp.text = json.dumps({
+            "known": True,
+            "word_type": "look",
+            "options": [
+                {"label": "Basic tier", "see": "Core bakery site.", "best_if": "small budget.", "tradeoff": "Fewer pages.", "recommended": True, "recommended_reason": "Saves cost.", "compare_rows": [{"key": "Cost", "value": "Low"}]},
+                {"label": "Growth tier", "see": "Site + online orders.", "best_if": "growing shop.", "tradeoff": "Medium cost.", "recommended": False, "recommended_reason": "", "compare_rows": [{"key": "Cost", "value": "Mid"}]},
+                {"label": "Full tier", "see": "Custom bakery store.", "best_if": "big launch.", "tradeoff": "Higher cost.", "recommended": False, "recommended_reason": "", "compare_rows": [{"key": "Cost", "value": "High"}]},
+            ],
+        })
+        fake_client = MagicMock()
+        fake_client.models.generate_content.return_value = fake_resp
+        with override_settings(GEMINI_API_KEY="test-key", BRIEFREADY_DEMO_MODE=False), patch(
+            "briefs.services.clarify_choices._generate_ai_choices", _ORIG_GENERATE_AI_CHOICES
+        ), patch(
+            "briefs.services.gemini._load_client", return_value=fake_client
+        ):
+            cache.clear()
+            cost_bundle = clarify_choices.build_choices(brief, cost_pt, ["affordable"], "What does affordable mean?")
+        self.assertTrue(cost_bundle["has_choices"])
+        self.assertNotEqual(cost_bundle["word_type"], "look")
+        self.assertEqual(cost_bundle["word_type"], "cost")
+        self.assertTrue(all(not o["preview_variant"].startswith("style_") for o in cost_bundle["choices"]))
