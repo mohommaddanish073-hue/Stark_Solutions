@@ -28,7 +28,7 @@
     var region = document.getElementById('toast-region');
     if (!region || !message) return;
     var el = document.createElement('div');
-    el.className = 'toast' + (type ? ' toast-' + type : '');
+    el.className = 'br-toast' + (type ? ' toast-' + type : '');
     el.textContent = message;
     region.appendChild(el);
     window.setTimeout(function () {
@@ -152,19 +152,39 @@
     if (area) { area.focus(); area.select(); }
   };
 
+  function markCopied(btn) {
+    if (!btn || btn.dataset.copying === '1') return;
+    btn.dataset.copying = '1';
+    var original = btn.innerHTML;
+    btn.innerHTML = '<i data-lucide="check"></i> Copied!';
+    refreshIcons();
+    window.setTimeout(function () {
+      btn.innerHTML = original;
+      delete btn.dataset.copying;
+      refreshIcons();
+    }, 1800);
+  }
+
   clickActions['copy-text'] = function (el) {
     var target = document.getElementById(el.dataset.copyTarget);
-    if (target) copyToClipboard(target.textContent.trim(), 'Question copied');
+    if (target) copyToClipboard(target.textContent.trim(), 'Question copied').then(function (ok) { if (ok) markCopied(el); });
   };
 
-  clickActions['copy-questions'] = function () {
+  clickActions['copy-questions'] = function (el) {
     var texts = openQuestionTexts();
     if (!texts.length) {
       toast('There are no open questions right now.');
       return;
     }
     var body = texts.map(function (text, index) { return (index + 1) + '. ' + text; }).join('\n');
-    copyToClipboard(body + '\n\nCould you help me confirm these details?', 'Copied');
+    copyToClipboard(body + '\n\nCould you help me confirm these details?', 'Copied').then(function (ok) { if (ok) markCopied(el); });
+  };
+
+  clickActions['toggle-public-nav'] = function (el) {
+    var nav = document.getElementById('public-nav');
+    if (!nav) return;
+    var open = nav.classList.toggle('is-open');
+    el.setAttribute('aria-expanded', open ? 'true' : 'false');
   };
 
   // ---------- Drawer ----------
@@ -197,6 +217,9 @@
     }
     if (openBtn) openBtn.addEventListener('click', open);
     closers.forEach(function (el) { el.addEventListener('click', function () { close(true); }); });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth >= 1024 && sidebar.classList.contains('is-open')) close(false);
+    });
     window.__brCloseDrawer = function () { close(false); };
   }
 
@@ -294,7 +317,12 @@
       if (payload.right_html) rightEl.innerHTML = payload.right_html;
       if (typeof payload.score_percent !== 'undefined') {
         var exportBtn = document.querySelector('[data-export-pdf-btn]');
-        if (exportBtn) exportBtn.hidden = payload.score_percent !== 100;
+        if (exportBtn) {
+          var ready = payload.score_percent === 100;
+          exportBtn.hidden = false;
+          exportBtn.disabled = !ready;
+          exportBtn.title = ready ? 'Export PDF' : 'Confirm all points (100%) to export PDF';
+        }
       }
       refreshIcons();
       state.expanded = new Set();
@@ -654,6 +682,12 @@
       }
     };
 
+    rightEl.addEventListener('click', function (event) {
+      var btn = event.target.closest('[data-filter]');
+      if (!btn || !rightEl.contains(btn)) return;
+      applyFilter(btn.dataset.filter || 'all');
+    });
+
     applyFilter('all');
   }
 
@@ -891,7 +925,9 @@
 
     clickActions['save-brief'] = function () { saveBrief('saved', false); };
 
-    clickActions['copy-brief'] = function () { copyToClipboard(buildBriefText(), 'Copied'); };
+    clickActions['copy-brief'] = function (el) {
+      copyToClipboard(buildBriefText(), 'Copied').then(function (ok) { if (ok) markCopied(el); });
+    };
 
     clickActions['export-pdf'] = function () { exportPdf(base, collectSections()); };
 
@@ -1113,14 +1149,37 @@
     var textarea = document.getElementById('id_request_text');
     var counter = document.getElementById('request-counter');
 
+    var reqError = document.getElementById('client-request-error');
+    var addLinkBtn = document.getElementById('add-link-btn');
+    var linkLimitHint = document.getElementById('link-limit-hint');
+
+    function showReqError(message) {
+      if (reqError) {
+        reqError.textContent = message;
+        reqError.hidden = !message;
+      }
+      if (textarea) textarea.classList.toggle('is-invalid', !!message);
+    }
+
+    function syncLinkLimit() {
+      var rows = document.getElementById('link-rows');
+      if (!rows) return;
+      var max = Number(rows.dataset.maxLinks || 5);
+      var atMax = rows.querySelectorAll('[data-link-row]').length >= max;
+      if (addLinkBtn) addLinkBtn.disabled = atMax;
+      if (linkLimitHint) linkLimitHint.hidden = !atMax;
+    }
+
     function updateCounter() {
       if (!textarea || !counter) return;
       var length = textarea.value.trim().length;
       counter.textContent = length.toLocaleString('en-US') + ' / 5,000';
       counter.classList.toggle('is-over', length > 5000);
+      if (length >= 10 && length <= 5000) showReqError('');
     }
     if (textarea) textarea.addEventListener('input', updateCounter);
     updateCounter();
+    syncLinkLimit();
 
     var submitted = false;
     form.addEventListener('submit', function (event) {
@@ -1128,16 +1187,21 @@
       var text = textarea ? textarea.value.trim() : '';
       if (text.length < 10) {
         event.preventDefault();
-        toast('Paste the client request. It needs at least 10 characters.', 'error');
+        var shortMsg = 'Paste the client request. It needs at least 10 characters.';
+        showReqError(shortMsg);
+        toast(shortMsg, 'error');
         if (textarea) textarea.focus();
         return;
       }
       if (text.length > 5000) {
         event.preventDefault();
-        toast('The request is too long. Keep it under 5,000 characters.', 'error');
+        var longMsg = 'The request is too long. Keep it under 5,000 characters.';
+        showReqError(longMsg);
+        toast(longMsg, 'error');
         if (textarea) textarea.focus();
         return;
       }
+      showReqError('');
       submitted = true;
       var button = document.getElementById('analyze-btn');
       if (button) {
@@ -1188,7 +1252,7 @@
       note.className = 'form-control form-control-sm';
       note.type = 'text';
       note.name = 'link_note';
-      note.placeholder = 'Short note: what do you like about it?';
+      note.placeholder = 'What do you like about it?';
       note.maxLength = 240;
       note.setAttribute('aria-label', 'Short note');
       row.appendChild(url);
@@ -1196,6 +1260,7 @@
       row.appendChild(iconButton('remove-link-row', 'Remove link', 'x'));
       rows.appendChild(row);
       refreshIcons();
+      syncLinkLimit();
       url.focus();
     };
 
@@ -1206,9 +1271,11 @@
       var all = rows.querySelectorAll('[data-link-row]');
       if (all.length <= 1 && row) {
         $all('input', row).forEach(function (input) { input.value = ''; });
+        syncLinkLimit();
         return;
       }
       if (row) row.remove();
+      syncLinkLimit();
     };
 
     clickActions['cancel-new'] = function (el, event) {
@@ -1463,6 +1530,7 @@
       img.onerror = function () {
         setError(card, 'The generated collage could not be displayed. Click Retry.');
       };
+      img.removeAttribute('loading');
       img.src = url + '?t=' + Date.now();
     }
 
@@ -1506,7 +1574,8 @@
       processQueue();
     }
 
-    clickActions['retry-collage'] = function (el) {
+    clickActions['retry-collage'] = function (el, event) {
+      if (event) { event.preventDefault(); event.stopPropagation(); }
       var card = el.closest('[data-suggestion-collage]');
       if (!card) return;
       card.dataset.collageState = '';
@@ -1527,27 +1596,29 @@
       cards.forEach(enqueue);
     }
 
-    // Switch the single preview collage when the user picks another choice card.
-    var firstCard = cards[0];
-    var baseUrl = firstCard.dataset.url;
-    document.addEventListener('change', function (event) {
-      var radio = event.target.closest('.choice-card input[name="choice"]');
-      if (!radio || !firstCard) return;
-      var cardEl = radio.closest('.choice-card');
-      var labelEl = cardEl && cardEl.querySelector('.choice-label');
-      var descEl = cardEl && cardEl.querySelector('.choice-desc');
-      var nextUrl = baseUrl.replace(/\/\d+\/$/, '/' + radio.value + '/');
-      firstCard.dataset.url = nextUrl;
-      firstCard.dataset.label = labelEl ? labelEl.textContent.trim() : 'Style';
-      firstCard.dataset.collageState = '';
-      var titleNode = firstCard.querySelector('[data-collage-title]');
-      var descNode = firstCard.querySelector('[data-collage-desc]');
-      var imgNode = firstCard.querySelector('[data-collage-img]');
-      if (titleNode && labelEl) titleNode.textContent = labelEl.textContent.trim();
-      if (descNode) descNode.textContent = descEl ? descEl.textContent.trim() : '';
-      if (imgNode) imgNode.hidden = true;
-      enqueue(firstCard);
-    });
+    // Only swap the single preview collage when there is a single shared preview card.
+    if (cards.length === 1) {
+      var firstCard = cards[0];
+      var baseUrl = firstCard.dataset.url;
+      document.addEventListener('change', function (event) {
+        var radio = event.target.closest('.choice-card input[name="choice"]');
+        if (!radio || !firstCard) return;
+        var cardEl = radio.closest('.choice-card');
+        var labelEl = cardEl && cardEl.querySelector('.choice-label');
+        var descEl = cardEl && cardEl.querySelector('.choice-desc');
+        var nextUrl = baseUrl.replace(/\/\d+\/$/, '/' + radio.value + '/');
+        firstCard.dataset.url = nextUrl;
+        firstCard.dataset.label = labelEl ? labelEl.textContent.trim() : 'Style';
+        firstCard.dataset.collageState = '';
+        var titleNode = firstCard.querySelector('[data-collage-title]');
+        var descNode = firstCard.querySelector('[data-collage-desc]');
+        var imgNode = firstCard.querySelector('[data-collage-img]');
+        if (titleNode && labelEl) titleNode.textContent = labelEl.textContent.trim();
+        if (descNode) descNode.textContent = descEl ? descEl.textContent.trim() : '';
+        if (imgNode) imgNode.hidden = true;
+        enqueue(firstCard);
+      });
+    }
   }
 
   // ---------- Boot ----------

@@ -6,7 +6,7 @@
 <header class="public-header">
   <div class="container-xl inner">
     {% include 'partials/logo.html' with logo_href='/' %}
-    <nav class="public-nav" aria-label="Main">
+    <nav class="public-nav" id="public-nav" aria-label="Main">
       <a href="#features">Features</a>
       <a href="#about">About</a>
       <a href="#faq">FAQ</a>
@@ -14,6 +14,9 @@
     <div class="public-actions">
       <a class="btn btn-soft btn-sm" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
       <a class="btn btn-primary btn-sm" href="{% url 'briefs:new_brief' %}">New Brief</a>
+      <button class="icon-btn public-menu-btn" type="button" data-action="toggle-public-nav" aria-label="Toggle navigation" aria-controls="public-nav" aria-expanded="false">
+        <i data-lucide="menu"></i>
+      </button>
     </div>
   </div>
 </header>

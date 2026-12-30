@@ -27,6 +27,7 @@
         <span class="counter" id="request-counter">0 / 5,000</span>
       </div>
       {{ form.request_text }}
+      <p class="form-error" id="client-request-error" role="alert" hidden></p>
       {% if form.request_text.errors %}<p class="form-error" role="alert">{{ form.request_text.errors.0 }}</p>{% endif %}
       <p class="field-hint">10 to 5,000 characters. Paste the message as the client sent it.</p>
     </div>
@@ -55,13 +56,14 @@
         {% for row in link_rows %}
         <div class="link-row" data-link-row>
           <input class="form-control form-control-sm" type="url" name="link_url" value="{{ row.url }}" placeholder="https://example.com/inspo" maxlength="500" aria-label="Reference link {{ forloop.counter }}">
-          <input class="form-control form-control-sm" type="text" name="link_note" value="{{ row.note }}" placeholder="Short note: what do you like about it?" maxlength="240" aria-label="Short note for link {{ forloop.counter }}">
+          <input class="form-control form-control-sm" type="text" name="link_note" value="{{ row.note }}" placeholder="What do you like about it?" maxlength="240" aria-label="Short note for link {{ forloop.counter }}">
           <button class="icon-btn danger" type="button" data-action="remove-link-row" aria-label="Remove link {{ forloop.counter }}" title="Remove link"><i data-lucide="x"></i></button>
         </div>
         {% endfor %}
       </div>
       {% for err in link_errors %}<p class="form-error" role="alert">{{ err }}</p>{% endfor %}
-      <button class="btn btn-soft btn-sm" type="button" data-action="add-link-row"><i data-lucide="plus"></i> Add link</button>
+      <button class="btn btn-soft btn-sm" type="button" id="add-link-btn" data-action="add-link-row"><i data-lucide="plus"></i> Add link</button>
+      <span class="field-hint d-inline-block ms-2" id="link-limit-hint" hidden>Maximum {{ max_links }} links added.</span>
     </fieldset>
 
     <p class="privacy-note"><i data-lucide="shield"></i> <span>Your text is sent to Google Gemini for analysis. Do not paste passwords or private data.</span></p>
