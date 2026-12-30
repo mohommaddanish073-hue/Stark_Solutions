@@ -1621,6 +1621,44 @@
     }
   }
 
+  // ---------- Scroll reveal ----------
+  function initScrollReveal() {
+    if (!('IntersectionObserver' in window) || prefersReducedMotion()) return;
+    var nodes = document.querySelectorAll(
+      '.landing-main .section-head, .landing-main .feature-item, .landing-main .step-card, ' +
+      '.landing-main .example-card, .landing-main .about-card, .landing-main .faq-item, ' +
+      '.landing-main .cta-band, .landing-main .team-card, .app-main .card, .app-main .brief-row'
+    );
+    if (!nodes.length) return;
+    var items = [];
+    Array.prototype.forEach.call(nodes, function (el) {
+      if (el.closest('.hero, .hero-card, .modal, dialog')) return;
+      items.push(el);
+    });
+    if (!items.length) return;
+
+    // Stagger cards that share one parent (same grid or list).
+    var parents = [];
+    var counts = [];
+    items.forEach(function (el) {
+      var idx = parents.indexOf(el.parentNode);
+      if (idx === -1) { parents.push(el.parentNode); counts.push(0); idx = parents.length - 1; }
+      var delay = Math.min(counts[idx], 5) * 0.08;
+      counts[idx]++;
+      el.classList.add('reveal-init');
+      el.style.setProperty('--reveal-delay', delay.toFixed(2) + 's');
+    });
+
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+    items.forEach(function (el) { observer.observe(el); });
+  }
+
   // ---------- Boot ----------
   document.addEventListener('DOMContentLoaded', function () {
     refreshIcons();
@@ -1632,6 +1670,7 @@
     if (page === 'new-brief') initNewBrief();
     if (page === 'my-briefs') initMyBriefs();
     if (page === 'dashboard') initDashboardHero();
+    initScrollReveal();
     consumeFlash();
   });
 })();

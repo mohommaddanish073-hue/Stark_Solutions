@@ -10,6 +10,7 @@
       <a href="#features">Features</a>
       <a href="#about">About</a>
       <a href="#faq">FAQ</a>
+      <a href="#team">Team</a>
     </nav>
     <div class="public-actions">
       <a class="btn btn-soft btn-sm" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
@@ -26,9 +27,9 @@
     <div class="container-xl">
       <div class="hero-grid">
         <div class="hero-copy">
-          <span class="hero-badge"><span class="dot" aria-hidden="true"></span> Turn vague requests into clarity</span>
-          <h1>Turn vague requests into <span class="hl">clear</span> project briefs</h1>
-          <p class="hero-lead">Paste a client's request and get a structured brief with the right questions to ask. BriefReady shows what is confirmed, what is unclear and what is missing, using the client's own words as proof.</p>
+          <span class="hero-badge"><span class="dot" aria-hidden="true"></span> Clear briefs, fewer guesses</span>
+          <h1>Turn vague requests into <span class="hl">clear</span> briefs</h1>
+          <p class="hero-lead">Paste your client's message. BriefReady shows what is clear, what is not, and what to ask next — in their own words.</p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="{% url 'briefs:dashboard' %}">Get Started <i data-lucide="arrow-right"></i></a>
             <a class="btn btn-soft" href="#how"><i data-lucide="play"></i> Learn More</a>
@@ -223,6 +224,38 @@
     </div>
   </section>
 
+  <section class="section" id="team">
+    <div class="container-xl">
+      <div class="section-head">
+        <span class="eyebrow">Our team</span>
+        <h2>The people behind BriefReady</h2>
+        <p>Four builders working together to turn unclear requests into clear briefs.</p>
+      </div>
+      <div class="team-grid">
+        <article class="team-card">
+          <span class="team-avatar" aria-hidden="true">OK</span>
+          <h3>Om Kardile</h3>
+          <p>BriefReady Team</p>
+        </article>
+        <article class="team-card">
+          <span class="team-avatar" aria-hidden="true">PB</span>
+          <h3>Parag Bakhtani</h3>
+          <p>BriefReady Team</p>
+        </article>
+        <article class="team-card">
+          <span class="team-avatar" aria-hidden="true">RM</span>
+          <h3>Rushikesh Malani</h3>
+          <p>BriefReady Team</p>
+        </article>
+        <article class="team-card">
+          <span class="team-avatar" aria-hidden="true">MD</span>
+          <h3>Mohammad Danish</h3>
+          <p>BriefReady Team</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <footer class="public-footer">
     <div class="container-xl inner">
       {% include 'partials/logo.html' with logo_href='/' %}
@@ -231,6 +264,7 @@
         <a href="#features">Features</a>
         <a href="#about">About</a>
         <a href="#faq">FAQ</a>
+        <a href="#team">Team</a>
         <a href="{% url 'briefs:help' %}">Help</a>
       </div>
     </div>

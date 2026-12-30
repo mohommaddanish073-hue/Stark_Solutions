@@ -216,9 +216,9 @@ button { font-family: inherit; }
   box-shadow: var(--shadow-soft); margin-bottom: 20px;
 }
 .hero-badge .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px var(--red-tint-strong); margin-left: 4px; }
-.hero h1 { font-size: clamp(2.15rem, 4.7vw, 3.65rem); line-height: 1.06; letter-spacing: -0.035em; margin-bottom: 18px; }
+.hero h1 { font-size: clamp(2rem, 3.9vw, 3.05rem); line-height: 1.08; letter-spacing: -0.03em; margin-bottom: 16px; }
 .hero h1 .hl { color: var(--red); text-decoration: underline; text-decoration-thickness: .09em; text-underline-offset: .12em; text-decoration-color: var(--red); }
-.hero-lead { font-size: 1.08rem; color: #44444A; max-width: 33rem; margin-bottom: 26px; }
+.hero-lead { font-size: 1rem; color: #44444A; max-width: 29rem; margin-bottom: 24px; }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
 .hero-art { width: 100%; height: auto; display: block; }
 
@@ -282,6 +282,7 @@ button { font-family: inherit; }
 .feature-item p { font-size: 14px; color: var(--muted); margin: 0; }
 
 .section { padding: 64px 0 8px; }
+section[id] { scroll-margin-top: 84px; }
 .section-head { max-width: 640px; margin-bottom: 28px; }
 .section-head .eyebrow { color: var(--red); margin-bottom: 8px; }
 .section-head h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 8px; }
@@ -328,6 +329,44 @@ button { font-family: inherit; }
 .cta-band p { color: #C9C9CE; margin: 0; }
 .cta-band .btn { position: relative; z-index: 1; }
 .cta-shape { position: absolute; right: -30px; top: -40px; width: 260px; height: 200px; opacity: .95; pointer-events: none; }
+
+/* ---------- Team ---------- */
+.team-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.team-card {
+  position: relative; overflow: hidden; text-align: center; background: #fff;
+  border: 1px solid var(--border); border-radius: var(--radius-card); padding: 28px 18px 22px;
+  box-shadow: var(--shadow-card); transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+.team-card::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; z-index: 2;
+  background: linear-gradient(90deg, var(--red), var(--red-dark));
+}
+.team-card::after {
+  content: ""; position: absolute; width: 120px; height: 120px; border-radius: 50%;
+  background: var(--red-tint); top: -58px; right: -46px; pointer-events: none; z-index: 0;
+}
+.team-card:hover { transform: translateY(-6px); border-color: #D4D4D8; box-shadow: 0 14px 34px rgba(23, 23, 23, .10); }
+.team-avatar {
+  position: relative; z-index: 1; width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--ink); color: #fff;
+  font-weight: 800; font-size: 19px; letter-spacing: .02em;
+  box-shadow: 0 0 0 4px #fff, 0 0 0 5px var(--border);
+}
+.team-card:nth-child(even) .team-avatar { background: var(--red); }
+.team-card h3 { position: relative; z-index: 1; font-size: 17px; margin-bottom: 2px; }
+.team-card p { position: relative; z-index: 1; color: var(--muted); font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+
+/* ---------- Scroll reveal ---------- */
+.reveal-init { opacity: 0; }
+.reveal-init.is-visible {
+  opacity: 1;
+  animation: reveal-up .7s cubic-bezier(.22, .61, .36, 1) backwards;
+  animation-delay: var(--reveal-delay, 0s);
+}
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(22px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
 
 .public-footer { padding: 36px 0 44px; margin-top: 44px; border-top: 1px solid var(--border); }
 .public-footer .inner { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; }
@@ -948,6 +987,7 @@ dialog.br-dialog .row-actions { display: flex; gap: 8px; justify-content: flex-e
   .newbrief-side { order: 1; }
   .hero-grid { gap: 20px; }
   .steps-grid { grid-template-columns: repeat(2, 1fr); }
+  .team-grid { grid-template-columns: repeat(2, 1fr); }
   .help-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
@@ -997,6 +1037,10 @@ dialog.br-dialog .row-actions { display: flex; gap: 8px; justify-content: flex-e
   .deliverable-row > textarea, .deliverable-row > input[data-item-text] { flex: 1 1 100%; }
   .faq-item summary { padding: 15px 16px; font-size: 15px; }
   .steps-grid { grid-template-columns: 1fr; }
+  .team-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .team-card { padding: 22px 12px 18px; }
+  .team-avatar { width: 54px; height: 54px; font-size: 17px; }
+  .team-card h3 { font-size: 15px; }
   .br-toast { border-radius: 14px; }
 }
 @media (max-width: 420px) {
