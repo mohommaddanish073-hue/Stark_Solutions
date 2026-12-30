@@ -5,6 +5,7 @@ from briefs import views
 app_name = "briefs"
 
 urlpatterns = [
+    path("healthz/", views.healthz, name="healthz"),
     path("", views.landing, name="landing"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("help/", views.help_page, name="help"),

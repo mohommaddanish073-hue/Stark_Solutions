@@ -72,7 +72,8 @@ def _allow_analysis(request, owner: str) -> bool:
     except ValueError:
         cache.set(session_key, 1, None)
         session_count = 1
-    ip = request.META.get("REMOTE_ADDR") or "unknown"
+    forwarded = (request.META.get("HTTP_X_FORWARDED_FOR") or "").split(",")[0].strip()
+    ip = forwarded or request.META.get("REMOTE_ADDR") or "unknown"
     ip_key = f"br:analysis:ip:{ip}:{int(time.time() // 3600)}"
     cache.add(ip_key, 0, 3700)
     try:
@@ -121,6 +122,12 @@ def _brief_row(brief) -> dict:
 
 
 # --- Public and list pages ---------------------------------------------------
+@require_GET
+def healthz(request):
+    """Lightweight health check endpoint for Render (no session or redirect)."""
+    return HttpResponse("ok", content_type="text/plain")
+
+
 def landing(request):
     return render(request, "landing.html")
 

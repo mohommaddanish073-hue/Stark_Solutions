@@ -313,9 +313,18 @@
 
     function applyPayload(payload) {
       var keepOpen = Array.from(state.expanded);
+      var prevRing = rightEl.querySelector('.score-ring');
+      var prevPct = prevRing ? parseFloat(getComputedStyle(prevRing).getPropertyValue('--pct')) : null;
       if (payload.left_html) leftEl.innerHTML = payload.left_html;
       if (payload.right_html) rightEl.innerHTML = payload.right_html;
       if (typeof payload.score_percent !== 'undefined') {
+        if (prevPct !== null && !isNaN(prevPct) && payload.score_percent !== prevPct) {
+          var nextRing = rightEl.querySelector('.score-ring');
+          if (nextRing && !prefersReducedMotion()) {
+            nextRing.classList.add('is-updated');
+            window.setTimeout(function () { nextRing.classList.remove('is-updated'); }, 650);
+          }
+        }
         var exportBtn = document.querySelector('[data-export-pdf-btn]');
         if (exportBtn) {
           var ready = payload.score_percent === 100;
@@ -1659,10 +1668,22 @@
     items.forEach(function (el) { observer.observe(el); });
   }
 
+  // ---------- Public header scroll state ----------
+  function initHeaderScroll() {
+    var header = document.querySelector('.public-header');
+    if (!header) return;
+    function sync() {
+      header.classList.toggle('is-scrolled', window.scrollY > 12);
+    }
+    sync();
+    window.addEventListener('scroll', sync, { passive: true });
+  }
+
   // ---------- Boot ----------
   document.addEventListener('DOMContentLoaded', function () {
     refreshIcons();
     initDrawer();
+    initHeaderScroll();
     var page = document.body.dataset.page;
     if (page === 'review') initReview();
     if (page === 'editor') initEditor();

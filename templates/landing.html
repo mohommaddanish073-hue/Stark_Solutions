@@ -11,6 +11,7 @@
       <a href="#about">About</a>
       <a href="#faq">FAQ</a>
       <a href="#team">Team</a>
+      <a class="d-sm-none" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
     </nav>
     <div class="public-actions">
       <a class="btn btn-soft btn-sm" href="{% url 'briefs:my_briefs' %}">My Briefs</a>
@@ -36,53 +37,59 @@
           </div>
         </div>
         <div class="hero-art-wrap">
-          <svg class="hero-art" viewBox="0 0 480 420" role="img" aria-label="A document card with a red checkmark inside an orbit ring with sparkles">
+          <svg class="hero-art" viewBox="0 0 480 420" role="img" aria-label="A document card with an orange checkmark inside an orbit ring with sparkles">
             <defs>
               <radialGradient id="hero-blob" cx="50%" cy="45%" r="60%">
-                <stop offset="0%" stop-color="#FFFFFF"/>
-                <stop offset="68%" stop-color="#F1F1F3"/>
-                <stop offset="100%" stop-color="#F7F7F8" stop-opacity="0"/>
+                <stop offset="0%" stop-color="#FFF5EC"/>
+                <stop offset="56%" stop-color="#FFE0C6"/>
+                <stop offset="100%" stop-color="#F6EDE3" stop-opacity="0"/>
               </radialGradient>
               <linearGradient id="hero-check" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#EF4444"/>
-                <stop offset="100%" stop-color="#B91C1C"/>
+                <stop offset="0%" stop-color="#FF9B4D"/>
+                <stop offset="100%" stop-color="#EA580C"/>
+              </linearGradient>
+              <linearGradient id="hero-orbit-grad" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#FDBA8C"/>
+                <stop offset="55%" stop-color="#F97316"/>
+                <stop offset="100%" stop-color="#EA580C"/>
               </linearGradient>
               <filter id="hero-shadow" x="-30%" y="-30%" width="160%" height="160%">
-                <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#171717" flood-opacity="0.14"/>
+                <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#6B3412" flood-opacity="0.16"/>
               </filter>
             </defs>
-            <circle cx="245" cy="208" r="192" fill="url(#hero-blob)"/>
-            <path class="ha-drift" d="M372 306 C430 258 472 286 478 350 C480 384 450 404 412 400 C372 396 352 348 372 306 Z" fill="#171717" opacity=".06"/>
+            <circle cx="245" cy="208" r="196" fill="url(#hero-blob)"/>
+            <path class="ha-drift" d="M372 306 C430 258 472 286 478 350 C480 384 450 404 412 400 C372 396 352 348 372 306 Z" fill="#FDBA8C" opacity=".36"/>
+            <path class="ha-drift" style="animation-delay: -3s" d="M46 168 C22 128 52 84 102 92 C142 98 152 146 118 176 C92 198 62 194 46 168 Z" fill="#F97316" opacity=".12"/>
             <g class="ha-float">
               <g filter="url(#hero-shadow)" transform="rotate(-11 235 200)">
-                <rect x="150" y="74" width="196" height="250" rx="26" fill="#9A9AA1" opacity=".38"/>
-                <rect x="140" y="62" width="196" height="250" rx="26" fill="#171717"/>
-                <rect x="126" y="48" width="196" height="250" rx="26" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="2"/>
-                <rect x="156" y="86" width="136" height="13" rx="6.5" fill="#171717"/>
-                <rect class="ha-line" style="animation-delay: -.1s" x="156" y="122" width="118" height="10" rx="5" fill="#D4D4D8"/>
-                <rect class="ha-line" style="animation-delay: -.4s" x="156" y="146" width="136" height="10" rx="5" fill="#E4E4E7"/>
-                <rect class="ha-line" style="animation-delay: -.7s" x="156" y="170" width="96" height="10" rx="5" fill="#E4E4E7"/>
-                <rect class="ha-line" style="animation-delay: -1s" x="156" y="194" width="122" height="10" rx="5" fill="#E4E4E7"/>
-                <rect class="ha-line" style="animation-delay: -1.3s" x="156" y="218" width="70" height="10" rx="5" fill="#E4E4E7"/>
+                <rect x="150" y="74" width="196" height="250" rx="26" fill="#E6C9B0" opacity=".6"/>
+                <rect x="140" y="62" width="196" height="250" rx="26" fill="#2B1D14"/>
+                <rect x="126" y="48" width="196" height="250" rx="26" fill="#FFFBF6" stroke="#E8D2BE" stroke-width="2"/>
+                <rect x="156" y="86" width="136" height="13" rx="6.5" fill="#2B1D14"/>
+                <rect class="ha-line" style="animation-delay: -.1s" x="156" y="122" width="118" height="10" rx="5" fill="#FDBA8C"/>
+                <rect class="ha-line" style="animation-delay: -.4s" x="156" y="146" width="136" height="10" rx="5" fill="#EFE1D3"/>
+                <rect class="ha-line" style="animation-delay: -.7s" x="156" y="170" width="96" height="10" rx="5" fill="#EFE1D3"/>
+                <rect class="ha-line" style="animation-delay: -1s" x="156" y="194" width="122" height="10" rx="5" fill="#F5D3B8"/>
+                <rect class="ha-line" style="animation-delay: -1.3s" x="156" y="218" width="70" height="10" rx="5" fill="#EFE1D3"/>
               </g>
             </g>
             <g class="ha-orbit">
-              <path d="M60 304 C26 252 126 154 288 124 C376 108 442 120 436 168" stroke="#DC2626" stroke-width="6" stroke-linecap="round" fill="none"/>
+              <path d="M60 304 C26 252 126 154 288 124 C376 108 442 120 436 168" stroke="url(#hero-orbit-grad)" stroke-width="6.5" stroke-linecap="round" fill="none"/>
             </g>
             <g class="ha-badge">
-              <circle class="ha-ping" cx="326" cy="276" r="28" fill="none" stroke="#DC2626" stroke-width="3"/>
-              <circle cx="326" cy="276" r="33" fill="#F7F7F8"/>
+              <circle class="ha-ping" cx="326" cy="276" r="28" fill="none" stroke="#F97316" stroke-width="3"/>
+              <circle cx="326" cy="276" r="34" fill="#FFFBF6"/>
               <circle cx="326" cy="276" r="28" fill="url(#hero-check)"/>
-              <path class="ha-check" d="M313 276 L323 286 L340 266" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+              <path class="ha-check" d="M313 276 L323 286 L340 266" stroke="#FFFBF6" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
             </g>
             <g class="ha-spin"><g class="ha-twinkle ha-twinkle-1">
-              <path d="M402 56 Q406 76 426 80 Q406 84 402 104 Q398 84 378 80 Q398 76 402 56 Z" fill="#171717"/>
+              <path d="M402 56 Q406 76 426 80 Q406 84 402 104 Q398 84 378 80 Q398 76 402 56 Z" fill="#F97316"/>
             </g></g>
             <g class="ha-spin"><g class="ha-twinkle ha-twinkle-2">
-              <path d="M438 104 Q440.6 114.4 451 117 Q440.6 119.6 438 130 Q435.4 119.6 425 117 Q435.4 114.4 438 104 Z" fill="#171717"/>
+              <path d="M438 104 Q440.6 114.4 451 117 Q440.6 119.6 438 130 Q435.4 119.6 425 117 Q435.4 114.4 438 104 Z" fill="#2B1D14"/>
             </g></g>
             <g class="ha-spin"><g class="ha-twinkle ha-twinkle-3">
-              <path d="M112 84 Q114.4 93 123 95.4 Q114.4 97.8 112 107 Q109.6 97.8 101 95.4 Q109.6 93 112 84 Z" fill="#DC2626"/>
+              <path d="M112 84 Q114.4 93 123 95.4 Q114.4 97.8 112 107 Q109.6 97.8 101 95.4 Q109.6 93 112 84 Z" fill="#EA580C"/>
             </g></g>
           </svg>
         </div>
@@ -109,7 +116,7 @@
     </div>
   </section>
 
-  <section class="section" id="how">
+  <section class="section section-band" id="how">
     <div class="container-xl">
       <div class="section-head">
         <span class="eyebrow">How it works</span>
@@ -217,8 +224,8 @@
         </div>
         <a class="btn btn-primary" href="{% url 'briefs:new_brief' %}">Create a Brief <i data-lucide="arrow-right"></i></a>
         <svg class="cta-shape" viewBox="0 0 260 200" aria-hidden="true" focusable="false">
-          <path d="M40 200 C120 120 190 60 260 30 L260 84 C210 104 160 144 124 200 Z" fill="#DC2626"/>
-          <path d="M124 200 C180 144 230 114 260 104 L260 200 Z" fill="#2A2A2A"/>
+          <path d="M40 200 C120 120 190 60 260 30 L260 84 C210 104 160 144 124 200 Z" fill="#F97316"/>
+          <path d="M124 200 C180 144 230 114 260 104 L260 200 Z" fill="#FDBA8C" opacity=".35"/>
         </svg>
       </div>
     </div>
