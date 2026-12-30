@@ -2,61 +2,108 @@
 
 BriefReady turns a client's vague message into a clear project brief without presenting guesses as facts.
 
-Paste one client request. BriefReady separates what is **Confirmed**, **Unclear** and **Missing**, proves each point with the client's own words, prepares short questions to send the client, records who gave each answer, and builds an editable brief you can copy or download as a PDF.
+Paste one client request. BriefReady separates what is **Confirmed**, **Unclear** and **Missing**, proves each point with the client's own words, generates short questions and context-aware choices to clarify open items, records who gave each answer, tracks a mandatory checklist, and exports a clean A4 PDF once every item is answered.
 
-## What was built
+## What is built
 
-- **Landing page** (`/`): header, hero with the document illustration, features, How it works (Paste, Review, Clarify, Export), a static before-and-after example, About and FAQ.
-- **Dashboard** (`/dashboard/`): dark "New Brief" card, five recent briefs with state, date, score and open-point count.
-- **New Brief** (`/briefs/new/`): client request (10–5,000 characters, live counter), optional title, project type (auto-detect plus seven types), up to five reference links (`http`/`https` only, with short note), "Try an example", privacy note, loading state, Cancel confirmation. On any failure all typed values stay on screen.
-- **Analysis pipeline**: spaCy blank English pipeline (sentences, vague words, dates, amounts) → Gemini with the Section 8.2 system instruction → Pydantic validation (max 40 points) → quote verification with start/end positions → cleaning (duplicates merged, Missing has no value or quote, unverified "confirmed" becomes Unclear) → one transaction. The prompt always asks Gemini for an **Objective** point (the client's main goal, priority 1): it goes into the **Objective** section when the request states it with a verified quote, and stays Unclear or Missing with a question otherwise. The same prompt always asks for **Audience**, **Deliverables**, **References** and **Revisions** points. When the client did not mention one, Gemini still adds the point as Missing (or Unclear) with a question (it appears under **Outstanding questions**) and writes a short `suggestion`. Each suggestion is saved as a pending proposal: it fills the matching section as a suggestion, stays open, and adds no score. The client can accept or remove it. If Gemini fails, rule findings show in an **Incomplete analysis** panel with **Retry**; nothing is saved and no score is given.
-- **Review** (`/briefs/<id>/review/`): request with highlighted quotes, point list grouped Confirmed / Unclear / Missing / Not applicable, filter tabs, score ring, per-point details (value, status, reason, evidence, history), **Clarify**/**Add** buttons, inline edit (with "The client confirmed this value"), **Not applicable** with undo, **Remove** with confirmation, **Add point**, question list with add, edit, move up/down and remove, each open question shows 3–4 Gemini suggested options (one pick fills the point and updates the editable brief), **Copy Questions**, **Edit request** with reanalysis warning (old data stays until the new analysis succeeds), **Export PDF**, **Open Editor**. Changes save immediately and show "All changes saved".
-- **Evidence Tracker**: selecting a point highlights its quote in the request and scrolls to it. A client answer shows "Client's later answer", the text and the date.
-- **Clarification** (`/briefs/<id>/clarify/?point=<id>`): one open point per step ("2 of 6"), the client's quote or "The client did not mention this.", why it matters, suggested question with **Copy Question**, 2–4 choice cards (label, description, "Suggestion:" effect), **Explain these**, **My own answer**, **Add reference link** with "What do you like about it?", "Who gave this answer?" with no default, **Save answer**, **Skip for now**, Back/Next and a summary that lists what remains with **Open Editor** and **Back to Review**.
-- **Status rules**: client answer → Confirmed; user suggestion → Unclear (proposed); suggestion on a Missing point counts 0; client agreement on a proposal → Confirmed with source "client"; removing an answer or proposal restores the previous status. A point never returns to Confirmed without a verified quote or a client answer.
-- **Score** (server-side): 100 × earned ÷ applicable, rounded half up; Confirmed 1, Unclear 0.5, Missing 0, Not applicable excluded; bands 0–49 Low, 50–74 Fair, 75–100 Good; "Not rated" when nothing applies.
-- **Editor** (`/briefs/<id>/edit/`): all 13 sections in order, "To be confirmed" for empty sections, deliverables checklist with "Done when", editable sections, custom sections, add/remove items, collapsed read-only request, **Save Brief**, **Copy Brief**, **Copy Client Questions**, **Export PDF**, **Review Requirements**, unsaved marker and leave warning. Sections you edit are never overwritten; new answers and clarifications from the review are appended to them, and when the review changes they show "Review has changed" with **Use latest**. A **Templates for UI** section stores template images (JPG, PNG, WEBP, GIF; up to 8 MB) and videos (MP4, WEBM, MOV; up to 25 MB) with an optional note, up to 10 files per brief; files are served only to the brief owner.
-- **My Briefs** (`/briefs/`): search by title, newest first, Open, Rename, Duplicate ("Copy of …"), Delete with confirmation, browser-tie note.
-- **Help** (`/help/`): the three statuses, proposals, the score, privacy and failure behaviour.
-- **PDF**: A4, embedded Plus Jakarta Sans (shows `₹`), logo, title, date, sections, checklist, links, outstanding questions, "Unconfirmed proposals", page numbers, filename from the title. Uses the editor's current content even when unsaved. The PDF is rebuilt on every export from the latest data, so new answers and clarifications appear at once. After References it always adds a live **Added from clarification** section (client answers with option details, saved suggestions that are still Unclear or Missing, reference links) and a live **Templates for UI** section: images are embedded and videos appear as labelled cards. Clarification answers also appear inside their main sections (for example Deadline, Creative direction, Specifications).
-- **Copy fallback**: if the clipboard fails, the text opens selected in a dialog.
-- **Security**: random owner ID in a 30-day session, ownership check on every brief route (others get 404, including export), CSRF on every POST, escaped output, reference links are never fetched, 10 analyses per session and 30 per IP per hour, secrets only in `.env`, keys and request text are never logged.
+- **Landing page** (`/`): header, hero with document illustration, features, How it works (Paste, Review, Clarify, Export), a static before-and-after example, About and FAQ.
+- **UI themes & dark mode** (`/ui-theme/`): toggle between the default **Editorial** theme (Gallery White / Obsidian Black with Brushed Copper & Burnished Gold) and the **Classic** theme (warm stone and orange). Editorial includes an Obsidian dark mode toggle stored in `localStorage` with high-contrast overrides for cards, expanded review details (`.point-detail`, `VALUE`, `WHY`, evidence, proposals, history), status chips, and the "Added from clarification" box (all overriding Bootstrap 5's default `--bs-card-color`).
+- **Dashboard** (`/dashboard/`): New Brief card and five recent briefs with state, date, score and open-point count.
+- **New Brief** (`/briefs/new/`): client request (10–5,000 characters, live counter), optional title, project type (auto-detect plus seven types), up to five reference links (`http`/`https` only, with short note), "Try an example", privacy note, loading state, and Cancel confirmation. On any failure, typed values stay on screen.
+- **Analysis pipeline & vague-word detection**:
+  - Single detection service `rules.detect_vague(text)` returning `[{word, start, end, category, reason, question}]`.
+  - Gemini returns JSON validated with Pydantic; words not present in the request are discarded, and character offsets are computed in code.
+  - Merged with an expanded whole-word, case-insensitive fallback list (`Look`, `Feel`, `Quality`, `Speed`, `Ease`, `Cost`, `Size`, `Trust`). On AI error or timeout, the fallback list runs alone; if full analysis fails, rule-based fallback (`briefs/services/local.py`) saves the brief marked **Basic analysis (AI unavailable)**.
+  - Each vague word is saved as its own **Unclear** point. Combined duplicate vague items (e.g. `"Visual style: fresh and classy"`) are deduplicated automatically by `analysis.dedupe_combined_vague_points()` while migrating any saved answers or proposals to the surviving single-word items. Re-running analysis does not duplicate items or overwrite client answers.
+  - Stated objectives are extracted cleanly with vague adjectives stripped (for example, `"Build a cozy, user friendly cafe app."` → `"Build a cafe app"`, leaving `cozy` and `user friendly` as separate Unclear items).
+- **Mandatory 8-item checklist & project-specific questions**:
+  - Every new or reopened brief ensures all 8 core items exist (`analysis.ensure_core_items()`): **Objective**, **Audience**, **Deliverables**, **Budget**, **Deadline**, **References**, **Revisions**, and **Definition of done**. Backfilling missing core items on existing briefs never overwrites saved answers.
+  - Gemini (and local fallback for domains like hospital, e-commerce, and booking) adds up to **5 project-specific questions**.
+- **Review** (`/briefs/<id>/review/`):
+  - Client request with **only vague words** highlighted.
+  - Point list grouped **Confirmed / Unclear / Missing / Not applicable**, filter tabs, score ring, per-point details (value, status, reason, evidence, unconfirmed/agreed proposals, history), **Clarify** / **Add** buttons, inline edit (with "The client confirmed this value"), **Not applicable** with undo, **Remove** with confirmation, **Add point**.
+  - Missing items always display the **Missing** chip, with **Suggestion available** shown separately when a pending proposal exists.
+  - Question list with add, edit, move up/down, remove, **Copy Questions**, **Edit request** with reanalysis warning, **Export PDF** (gated), and **Open Editor**. Changes save immediately ("All changes saved").
+- **Evidence Tracker**: selecting a point highlights its quote in the request and scrolls to it. A later client answer shows "Client's later answer", the text, and the date.
+- **Clarification** (`/briefs/<id>/clarify/?point=<id>`):
+  - One open point per step ("2 of 6"), client quote or "The client did not mention this.", why it matters, suggested question with **Copy Question**, **My own answer**, **Not sure** (keeps the item Unclear), **Add reference link**, optional reference image upload (Templates for UI), **Who gave this answer?** (no default), **Save answer**, **Skip for now**, Back/Next, and a summary screen.
+  - **Context-aware "Pick the closest choice"** (`briefs/services/clarify_choices.py`): generated by Gemini from 5 inputs (vague word, question, original request, business type, budget), cached per point. Produces 3 distinct plain-language options tailored to the client's business (e.g. clothing store, cafe, furniture, bakery, fitness studio) with **What you get**, **Best if…**, **Trade-off**, and one **Recommended** badge (never auto-selected). Previews match the topic: `look` (layouts with reduced-motion-safe CSS animations), `speed` (loading behaviour), `ease` (step count), `security` (login screens), `size` (user scale bars), `time`/`cost` (comparison cards), `quality`/`other` (text cards). If AI is unavailable or the word is unknown, no options are invented — only the question, **My own answer**, and **Not sure** are shown.
+  - **Non-look palette protection**: checklist categories (`Budget`, `Deadline`, `References`, `Revisions`, `Audience`, `Objective`, `Deliverables`, `Definition of done`, etc.) never receive visual-style palettes (`Minimalist`, `Bold`, `Elegant`, etc.), and leaked style-palette sets saved earlier on existing briefs are stripped automatically when opened. Vague `Cost` words (such as `affordable`) can still generate cost comparison cards (never `look` palettes).
+  - **Special quick answers**: **Budget** and **Deadline** offer **"Not decided yet / None"**; **References** offers **"No references"** (counts as answered and prints as-is in the PDF). Uploading a reference image confirms **References** automatically; deleting the last image/link reverts it to **Missing**. Action-only options such as `"Provide Links"` are saved as proposals and never confirm a point.
+- **Status rules**:
+  - Client answer → **Confirmed** (when the client picks a suggested option, it becomes Confirmed even if its title contains a vague word like "modern" or "vintage"; vague-word rejection applies only to free-typed answers).
+  - User suggestion → **Unclear (proposed)**; never raises the score until the client agrees.
+  - Client agreement on a proposal → **Confirmed** with source `"client"`. Removing an answer or proposal restores the previous status.
+- **Shared scoring & strict Export PDF gate**:
+  - Single server-side calculation (`scoring.compute_score()`): `100 × earned ÷ applicable`, rounded half up (`Confirmed = 1`, `Unclear = 0.5`, `Missing = 0`, `Not applicable` excluded); bands `0–49` Low, `50–74` Fair, `75–100` Good; tracks `remaining_open = missing + unclear`.
+  - Review page, score ring, Export button, and PDF all use this shared calculation.
+  - **Export PDF** is disabled and labelled **"Answer X more item(s) to export"** until `Missing = 0` and `Unclear = 0`. Enforced server-side with HTTP `403` (`checklist_incomplete`).
+- **Editor** (`/briefs/<id>/edit/`): all 13 sections in order, "To be confirmed" for empty sections, deliverables checklist with "Done when", editable sections, custom sections (`custom_*`), add/remove items, collapsed read-only request, **Save Brief**, **Copy Brief**, **Copy Client Questions**, **Export PDF** (gated), **Review Requirements**, unsaved marker, and leave warning. Hand-edited sections are never overwritten; changes from Review show "Review has changed" with **Use latest**. Includes **Templates for UI** uploads (JPG, PNG, WEBP, GIF up to 8 MB; MP4, WEBM, MOV up to 25 MB; up to 10 files per brief, owner-only).
+- **My Briefs** (`/briefs/`): search by title, newest first, Open, Rename, Duplicate ("Copy of …"), Delete with confirmation.
+- **Help** (`/help/`): statuses, proposals, score, privacy, and failure behaviour.
+- **PDF export** (`briefs/services/export.py`):
+  - A4, embedded Plus Jakarta Sans (supports `₹`), vector logo, title, date, sections, deliverables checklist, reference links, and page numbers.
+  - Prints only the chosen option **title and description** (strips `"Best if"` / `"Trade-off"` metadata).
+  - Routes sections strictly by category, with **Definition of done** in its own row (separate from Revision Terms).
+  - Detects project category from **confirmed Deliverables and Objective** only (e.g. a cafe website with a menu page stays `Website`; confirmed logo, menu, and signage becomes `Logo, Menu & Signage`).
+  - **"Added from clarification"** shows only client-given or explicitly accepted answers (hidden when empty).
+  - Embeds uploaded reference images and shows video templates as labelled cards.
+  - When `remaining_open == 0`, clears core-missing lists and unconfirmed `extra_features` / outstanding questions.
+- **Health check** (`/healthz/`): lightweight endpoint used by Render.
+- **Security**: random owner ID in a 30-day session, ownership check on every brief route (404 for other sessions, including export and uploaded files), CSRF on every POST, escaped output, reference links are never fetched, 10 analyses per session and 30 per IP per hour, secrets only in `.env`, keys and request text are never logged.
 
-## Not built (out of scope per the specification)
+## Not built (out of scope)
 
-Login, sign-up, social sign-in, profiles, settings, notifications, dark mode, paid plans, marketplace features, client portal, sending email or messages, file uploads other than the Templates for UI images and videos, screenshot reading and team collaboration. The reference image shows Login/Sign Up screens, Profile, Settings, Dark Mode and "Upgrade to Pro"; the specification puts these out of scope, so the app has no account screens and the sidebar shows Dashboard, New Brief, My Briefs and Help. The visual style of the image (white cards, red accents, sidebar, score ring, question list) is used throughout.
+Login, sign-up, social sign-in, user profiles, settings, notifications, paid plans, marketplace features, client portal, sending email or messages, screenshot OCR/reading, file uploads other than **Templates for UI** images and videos, and team collaboration.
 
 ## Technology and pinned versions
 
-See `requirements.txt`. Main tools: Python 3.14 (works on 3.11+), Django 6.1.4, SQLite, Bootstrap 5.3.3 (local copy), Lucide 0.468 (local copy), vanilla JavaScript, `google-genai` 3.12.0, Pydantic 2.14.4, spaCy 3.8.21 (blank English pipeline, no model download), ReportLab 5.2.0, python-dotenv, Gunicorn, WhiteNoise. Fonts (Plus Jakarta Sans) and vendor files are stored in `static/`, so the site works without a CDN.
+See `requirements.txt`. Main packages: Python 3.14 (compatible with 3.11+), Django 6.1.4, SQLite, Bootstrap 5.3.3 (local copy), Lucide 0.468 (local copy), vanilla JavaScript, `google-genai` 3.12.0, Pydantic 2.14.4, spaCy 3.8.21 (blank English pipeline), Pillow 13.0.0, ReportLab 5.2.0, python-dotenv 1.2.5, Gunicorn 27.0.1, WhiteNoise 6.12.0. Core fonts (Plus Jakarta Sans) and vendor assets are stored in `static/`.
 
 ## Project structure
 
 ```
 manage.py
-config/            settings, urls, wsgi
+config/            settings.py, urls.py, wsgi.py
 briefs/
   models.py  views.py  urls.py  schemas.py  forms.py  context_processors.py
-  services/        rules.py gemini.py analysis.py questions.py
-                   scoring.py briefgen.py export.py demo.py
-  migrations/  tests/test_briefs.py
-templates/         base.html, base_app.html, one file per screen, partials/
-static/            css/styles.css, js/app.js, images/, fonts/, vendor/
+  services/
+    analysis.py        pipeline, objective extraction, core checklist backfill, dedupe
+    briefgen.py        section mapping, clarified items, choice title/desc formatter
+    clarify_choices.py AI context-aware choices, topic previews, non-look palette guard
+    demo.py            fixed sample response for demo mode
+    export.py          A4 ReportLab PDF builder & shared metrics
+    gemini.py          Gemini client, prompt builder, schema validation & retries
+    image_gen.py       cached AI/local collage previews for visual-style choices
+    local.py           rule-based fallback & domain-specific questions
+    questions.py       question ordering and plain wording
+    rules.py           spaCy pipeline, detect_vague(), dates & amounts
+    scoring.py         single shared score & remaining_open calculation
+    style_preview.py   visual style preview metadata
+  migrations/
+  tests/test_briefs.py (67 tests)
+templates/
+  base.html, base_app.html, screen templates, and partials/
+    clarify_links.html  clarify_option_preview.html  clarify_templates.html
+    editor_section.html editorial_logo.html          logo.html
+    modern_style_preview.html  review_group.html     review_left.html
+    review_right.html   review_style_preview.html    score_badge.html
+    ui_switcher.html    ui_templates_list.html
+static/
+  css/styles.css  css/ui_editorial.css  js/app.js  images/  fonts/  vendor/
 .env.example  requirements.txt  render.yaml  README.md
 ```
-
-Views stay thin. Rules, scoring, brief generation and PDF export are plain functions that can be tested alone.
 
 ## Run it locally
 
 ```bash
 python -m venv .venv
-# Windows (Git Bash):
+# Windows (PowerShell / Git Bash):
 .venv/Scripts/python -m pip install -r requirements.txt
 # macOS / Linux:
 # .venv/bin/python -m pip install -r requirements.txt
 
-cp .env.example .env        # then edit the values (the repo also ships a local .env)
+cp .env.example .env        # then fill in your local values
 .venv/Scripts/python manage.py migrate
 .venv/Scripts/python manage.py runserver 127.0.0.1:8000
 ```
@@ -67,96 +114,69 @@ Open http://127.0.0.1:8000/.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DJANGO_SECRET_KEY` | dev value | Set a long random value in production. |
-| `DJANGO_DEBUG` | `True` | Set `False` in production (secure cookies, HTTPS redirect, HSTS turn on). |
-| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma separated. Add your Render host. |
-| `GEMINI_API_KEY` | empty | Key for live analysis. Server-side only. |
-| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model that supports JSON output. Older names can stop working for new keys (see below). |
-| `BRIEFREADY_DEMO_MODE` | `False` (`.env.example`) | `True` analyses only the Section 9 sample without a key. |
-
-Optional: `DJANGO_CSRF_TRUSTED_ORIGINS` (comma separated, for HTTPS hosts).
+| `DJANGO_SECRET_KEY` | dev value | Set a long random value in production (auto-generated in `render.yaml`). |
+| `DJANGO_DEBUG` | `True` | Set `False` in production. |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma separated. Render's `RENDER_EXTERNAL_HOSTNAME` is added automatically. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | empty | Comma separated HTTPS origins. `https://$RENDER_EXTERNAL_HOSTNAME` is added automatically. |
+| `GEMINI_API_KEY` | empty | Server-side key for analysis, vague-word detection, and smart clarification choices. |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model supporting JSON output. |
+| `GEMINI_IMAGE_API_KEY` | empty | Optional key for AI style collage images. |
+| `GEMINI_IMAGE_MODEL` | `gemini-2.5-flash-image` | Optional image generation model. |
+| `BRIEFREADY_DEMO_MODE` | `False` | `True` analyses only the fixed sample request without an API key. |
 
 ### Demo mode and live analysis
 
-There are two ways to run BriefReady:
+1. **Demo mode** (`BRIEFREADY_DEMO_MODE=True`, no key needed): analyses the fixed sample request only. Other text shows the incomplete analysis panel asking for a `GEMINI_API_KEY`.
+2. **Live analysis** (`BRIEFREADY_DEMO_MODE=False` with `GEMINI_API_KEY`): requests go to Gemini (`GEMINI_MODEL`, default `gemini-3.1-flash-lite`) with `response_mime_type=application/json`, schema validation (`GeminiReply` in `briefs/schemas.py`), plain-JSON retry fallback, and timeouts (30 s). If Gemini fails or is unavailable, BriefReady falls back to rule-based analysis and marks the brief **Basic analysis (AI unavailable)** so the user can still review, clarify, and complete the brief.
 
-1. **Demo mode** (`BRIEFREADY_DEMO_MODE=True`, no key needed). The app shows the sample analysis for the Section 9 request only. Any other text shows "Live analysis is not set up. Demo mode only analyses the example request. Add a GEMINI_API_KEY to analyse your own text." `.env.example` keeps `False` for live analysis; set `True` only if you want to run without a key.
-2. **Live analysis** (`BRIEFREADY_DEMO_MODE=False` and `GEMINI_API_KEY` set). Every request goes to Gemini. The model name comes from `GEMINI_MODEL`. Get a key from Google AI Studio (https://aistudio.google.com/apikey), put it in `.env` as `GEMINI_API_KEY=...`, set `BRIEFREADY_DEMO_MODE=False`, and restart the server. The request uses `response_mime_type=application/json` and a plain Pydantic response schema with every field required (`GeminiReply` in `briefs/schemas.py`); the API rejects schemas with many optional fields (HTTP 400 "too many states for serving"). If the model still rejects the schema, the client retries once as plain JSON with the key names written in the prompt. A reply with wrong keys or no points counts as invalid and is retried. Timeouts (30 s), server errors and invalid JSON get one retry; rate limits and blocked replies get their own messages. Pydantic always validates the reply before anything is saved. A 404 (model not offered to this key) shows "Live analysis is not available right now. Try again later."
-
-**Model names change.** On 26 Dec 2026 a new key got `404 NOT_FOUND` for `gemini-2.5-flash` ("no longer available to new users; use models/gemini-3.5-flash-lite"). On 28 Dec 2026 `gemini-3.5-flash-lite` returned `503 UNAVAILABLE` (high demand), so the default is now `gemini-3.1-flash-lite`. If the model is retired or busy later, put another Gemini model name in `GEMINI_MODEL`. You can list the models your key can use with `client.models.list()`.
-
-If `BRIEFREADY_DEMO_MODE=False` and the key is empty, the New Brief screen shows "Live analysis is not set up." and the incomplete panel; nothing is saved.
-
-### Try the sample
-
-In demo mode: click **New Brief → Try an example → Analyze Request** (or browse http://127.0.0.1:8000/briefs/new/ and paste the sample). You get 11 points, 5 confirmed and 1 unclear, 50% Fair, and 6 questions. Record "1 February" as the client's answer for Deadline to see the score move to 59%. In live mode the same text goes to Gemini, so the points come from the model.
+**Model note:** Google retires older Gemini model aliases over time (for example, `gemini-2.5-flash` returned `404` for newer keys and `gemini-3.5-flash-lite` saw `503` spikes). Update `GEMINI_MODEL` in `.env` or Render if needed.
 
 ## Tests
 
 ```bash
-.venv/Scripts/python manage.py test briefs
+python manage.py test briefs
 ```
 
-39 tests pass. Gemini is mocked. They cover:
+`briefs/tests/test_briefs.py` contains **67 tests** with all live Gemini network calls mocked in `setUpModule` (blocking `gemini._load_client` and `clarify_choices._generate_ai_choices`).
 
-1. The sample gives the Section 9 statuses and 50% Fair (score 5.5 of 11).
-2. An invented quote never becomes Confirmed.
-3. "Modern" is Unclear; an absent deadline is Missing; vague words, dates and amounts are found by rules.
-4. A proposal does not raise the score; client agreement does (50% → 59%), reopening lowers it again.
-5. Hidden instructions in a request do not change the output format (schema validation, request marked as data in the prompt).
-6. Failure keeps the input and saves nothing; incomplete panel, missing key and demo-scope messages.
-7. Another session gets 404 on every brief route (pages and POST actions).
-8. Edited sections survive point changes; "Review has changed" and "Use latest".
-9. Save, reopen, rename, duplicate, delete, search, questions, links, points, reanalysis failure.
-10. PDF starts with `%PDF`, uses the title as filename, and handles `₹` and long text.
+Recent targeted suites pass:
+- `ReviewAndPdfBugfixTests` (**7/7 passed**): client-only confirmation for options containing vague words, `"Provide Links"` never confirms, combined vague-item dedupe preserving answers/proposals, category detection from confirmed Deliverables/Objective only, reference image upload/delete lifecycle, full bakery brief E2E (`100%`, `0` Unclear, `0` Missing, `Definition of done` row, PDF unlock + `403` block after clearing an answer), and non-look palette blocking + stale DB cleanup (including `Cost` override).
+- `VagueWordDetectionTests` (**6/6 passed**): fallback list examples, whole-word/no-substring matching, AI JSON validation + offset computation, AI timeout fallback, separate Unclear items + highlight/score/PDF, and idempotent re-analysis.
 
-The browser pass that was done is described under Known limitations.
+Running the full 67-test suite still surfaces **legacy baseline failures** from older tests written before the mandatory 8-core-item checklist, Objective auto-confirmation, and strict `remaining_open == 0` PDF export gate (plus pre-existing `briefgen` prefix-stripping and review inline-panel assertions). Those legacy tests have not been deleted or weakened.
 
-## Deploy free on Render
+## Deploy on Render
 
-`render.yaml` is included (free web service, Python environment):
+`render.yaml` is included (free Python web service):
 
-- Build command: `pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate`
-- Start command: `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 90 --graceful-timeout 30`
-- Health check path: `/`
-- Python: `3.14.10` (the Render default line, set by `PYTHON_VERSION`)
+- **Build command:** `pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --noinput`
+- **Start command:** `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 90 --graceful-timeout 30`
+- **Health check path:** `/healthz/`
+- **Python version:** `3.14.10`
 
 Steps:
-
-1. Put the project in a GitHub or GitLab repository (`.env`, `db.sqlite3` and `media/` are ignored by `.gitignore`, so the key is not pushed).
-2. On Render: **New → Blueprint** → pick the repository. Render reads `render.yaml` and asks for values for the `sync: false` variables.
-3. Enter these values: `GEMINI_API_KEY` (your Google AI Studio key), `GEMINI_MODEL` = `gemini-3.1-flash-lite` (already in the file; change it if the key cannot use that model), `GEMINI_IMAGE_API_KEY` (optional, for AI style collages; leave empty to use the local preview), `DJANGO_DEBUG` = `False`, `BRIEFREADY_DEMO_MODE` = `False`. Leave `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` empty: the app reads Render's `RENDER_EXTERNAL_HOSTNAME` and allows that host and its `https://` origin by itself. You can still fill them to add another domain.
-4. Click **Apply**. The build installs the packages, collects static files and runs the database migrations.
-5. Open `https://<service-name>.onrender.com`, click **New Brief**, paste a request and analyse it. A real Gemini call proves the key works.
+1. Push the repository to GitHub or GitLab (`.env`, `db.sqlite3`, and `media/` are ignored by `.gitignore`).
+2. On Render: **New → Blueprint** and select the repository.
+3. Supply `GEMINI_API_KEY` (and optionally `GEMINI_IMAGE_API_KEY`). `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=False`, `GEMINI_MODEL=gemini-3.1-flash-lite`, `GEMINI_IMAGE_MODEL=gemini-2.5-flash-image`, and `BRIEFREADY_DEMO_MODE=False` are configured in `render.yaml`. Leave `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` blank unless adding custom domains — Render's `RENDER_EXTERNAL_HOSTNAME` is picked up automatically.
+4. Click **Apply** and verify the live deployment at `https://<service-name>.onrender.com`.
 
 Notes:
-
-- **Free service sleep:** Render stops a free service after about 15 minutes without traffic. The next visit takes up to about a minute to wake up. The 90 s Gunicorn timeout covers the Gemini call (30 s timeout plus one retry).
-- **API errors:** if Gemini fails for any reason (missing or bad key, timeout, limit, server error, bad reply), the app saves the request with basic rule analysis and marks the brief "Basic analysis (AI unavailable)". Vague words are still detected, and the PDF explains each one. Change `GEMINI_MODEL` in Render's Environment tab if the key cannot use that model, then redeploy.
-- **SQLite and uploads on free hosting:** the database file and the `media/` folder live on the service's temporary disk. Briefs, sessions, templates and the rate-limit counts can disappear when the service restarts or redeploys. Render's persistent disk is paid. For a free always-kept database, move to a hosted database (for example a free Neon or Supabase Postgres) with `dj-database-url`, or accept the reset for a demo.
-- **No key for a demo:** set `BRIEFREADY_DEMO_MODE` = `True` to run the fixed sample without Gemini.
-
-## Decisions and simplifications (Section 0, rule 4)
-
-- **Reference image vs specification:** the image shows login, sign-up, profile, settings, dark mode and a paid plan. The specification puts all of these out of scope, so they are not built. Everything else follows the image's visual style.
-- **Question order:** questions are created in priority order (1 what is being built, 2 deadline and budget, 3 scope and features, 4 content and responsibilities, 5 acceptance and revisions, 6 style) and can be reordered by hand. When a point is resolved, its question is hidden and returns if the point reopens.
-- **Brief state:** a new brief is a Draft. **Save Brief** in the editor marks it Saved. Saving sections on the editor does not change the state unless Save Brief is pressed.
-- **Categories → sections mapping:** brief sections are filled from Confirmed points by category words (for example Budget, Deadline, Revisions, Definition of done, style words → Creative direction, audience, purpose, content/hosting/payment methods/numbers/formats → Specifications, everything else → Deliverables). The Overview comes from the AI overview. References come from reference links. Outstanding questions come from open questions; Unconfirmed proposals from pending proposals. Edit any section by hand and it is never overwritten.
-- **Deliverables "Done when":** starts empty (shown as "To be confirmed") and is filled by the user.
-- **Overview safety check:** the AI overview is kept only if it adds no number that is not in the request and no vague word; otherwise code builds a sentence from Confirmed points.
-- **Client answer and value:** when the client gives a later answer, that answer becomes the point's confirmed value in the brief ("Deadline: 1 February").
-- **Editing a point:** a changed value drops its quote and confirmation and becomes Unclear, unless the user ticks "The client confirmed this value" (actor "client").
-- **Not applicable:** excluded from score and brief; it can be undone and returns to its previous status (never Confirmed without proof).
-- **Reanalysis:** it replaces points, answers, proposals and questions only after the new analysis succeeds. Reference links attached to points are kept as brief-level links. Hand-edited sections are kept and may show "Review has changed".
-- **Rate limits:** kept in the local in-memory cache (10 per session, 30 per IP per hour). They reset on restart and are per process, which is correct for the single-process setup here.
-- **Custom sections:** stored with keys that start with `custom_`.
-- **Extra stored fields:** `Point.answer_at` (date of a client answer, shown in the evidence panel), `Section.auto_content` and `Section.review_changed` (needed for "Review has changed" and "Use latest").
+- **Free tier sleep:** Render spins down idle free services after ~15 minutes; the next request wakes it up (Gunicorn timeout is 90 s).
+- **Ephemeral disk:** SQLite (`db.sqlite3`), uploaded `media/` files, and in-memory cache/rate-limit counts live on temporary disk/process memory and reset on restart or redeploy unless moved to a managed database/storage.
+- **Static files:** served via WhiteNoise (`CompressedStaticFilesStorage`) from `staticfiles/`.
 
 ## Known limitations
 
-- **Live Gemini:** verified once against the real API on 26 Dec 2026 with `gemini-3.5-flash-lite` and a real key: the request returned verified quotes, statuses and priorities. The model name must be one Google still offers to the key (`GEMINI_MODEL`). Gemini's structured output limit means the full app schema with optional fields is rejected; the smaller `GeminiReply` wire schema is used instead. The plain-JSON fallback path was not seen in use after that fix.
-- Browser check: the running app was checked in Chromium at 1440px and 360px for the landing page, New Brief, Review (point details, quote highlight, score 50% → 59%), Clarification (answer saved, next step), Editor (add item, unsaved marker, Save Brief, Export PDF request returns 200), My Briefs (Rename dialog works) and the mobile menu (opens, closes with Escape). No sideways scrolling at 360px. A full keyboard-only run through every screen, and a visual check of every screen at every width, was not done.
-- SQLite is used as specified; on temporary hosting the data can be lost on restart.
-- The PDF logo is a simple vector drawing of the brand mark, not the exact logo bitmap.
-- Rate limits use the in-memory cache, so they do not survive a restart.
-- The demo sample is matched ignoring case and extra spaces only.
+- Legacy tests from before the 8-core-item checklist and strict export gate have not yet been updated to match the new specifications.
+- SQLite and uploaded files are ephemeral on free Render hosting.
+- Smart clarification choices rely on live Gemini calls; when AI is unavailable or the vague word is unknown, no options are invented.
+- Rate limits and smart-choice cache use Django's in-memory `LocMemCache` and reset on restart.
+- The PDF logo is a vector mark rather than a raster image.
+## Team
+
+| Member | Area | What I built |
+|---|---|---|
+| Om Kardile (leader) | API integration and logic | Analysis, clarification choices, PDF export and tests |
+| Rishikesh Malani | Research, testing and integration | TODO |
+| Mohammad Danish | Backend and database | Django setup, database models, AI fallback, deployment and UI theme |
+| Parag Bakhtani | Frontend (UI/UX) | Screen templates and interface design |
